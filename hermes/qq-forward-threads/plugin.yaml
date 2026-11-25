@@ -1,0 +1,4 @@
+name: qq-forward-threads
+version: "1.0"
+description: Give every QQ merged-forward its own conversation; plain-text and quoted follow-ups join the matching one.
+provides_hooks: []

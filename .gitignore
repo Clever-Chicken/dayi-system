@@ -1,0 +1,12 @@
+# 大数据和可重建的产物，只留本地
+data/raw/
+data/days/
+data/threads.jsonl
+data/backup/
+
+# 回归测试的原始流日志（含运行时的旧路径），对照用的 .md 照常进 git
+回归测试/runs/**/*.jsonl
+回归测试/runs/**/*.stderr
+
+__pycache__/
+.DS_Store
