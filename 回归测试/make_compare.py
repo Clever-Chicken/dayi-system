@@ -31,18 +31,23 @@ def lint(a):
     ana = [w for w in ANALOGY if w in a]
     return f"讲解 {nows(e)} / 复制 {nows(c)} 字 {c.count(chr(10)) + 1 if c else 0} 行" + (f"，复制段标点违规 {''.join(bad)}" if bad else "") + (f"，疑似比喻 {'、'.join(ana)}" if ana else "")
 
-for variant in ("mac", "hermes"):
-    L = [f"# 回归测试对照（{'Mac signal-systems-qa' if variant == 'mac' else 'Hermes SOUL.md'}）", "",
-         f"旧：{OLD} 版提示词；新：{NEW} 版提示词。同一模型（claude-sonnet-5-5），同样的输入，逐轮喂。字数不算空格换行。", ""]
-    for qf in sorted((R / "inputs").glob("q*.json")):
-        q = json.loads(qf.read_text())
-        old, new = turns(R / "runs" / f"{OLD}-{variant}" / f"{q['id']}.md"), turns(R / "runs" / f"{NEW}-{variant}" / f"{q['id']}.md")
-        L += [f"## {q['id']} {q['title']}", "", f"来源：{q['source']}", ""]
-        for i, t in enumerate(q["turns"][variant]):
-            L += [f"### 第 {i + 1} 轮", "", "输入：", "", "```text", t["text"] or "（只有图）", "```", ""]
-            if t["images"]: L += ["图：" + "、".join(f"[{Path(x).name}]({x})" for x in t["images"]), ""]
-            for tag, src in (("旧", old), ("新", new)):
-                a = src[i].get("回答", "（缺）") if i < len(src) else "（缺）"
-                L += [f"#### {tag}（{lint(a)}）", "", a, ""]
-    (R / f"对照-{variant}{SUF}.md").write_text("\n".join(L), encoding="utf-8")
-    print(variant, "ok")
+def main():
+    for variant in ("mac", "hermes"):
+        L = [f"# 回归测试对照（{'Mac signal-systems-qa' if variant == 'mac' else 'Hermes SOUL.md'}）", "",
+             f"旧：{OLD} 版提示词；新：{NEW} 版提示词。同一模型（claude-sonnet-5-5），同样的输入，逐轮喂。字数不算空格换行。", ""]
+        for qf in sorted((R / "inputs").glob("q*.json")):
+            q = json.loads(qf.read_text())
+            old, new = turns(R / "runs" / f"{OLD}-{variant}" / f"{q['id']}.md"), turns(R / "runs" / f"{NEW}-{variant}" / f"{q['id']}.md")
+            L += [f"## {q['id']} {q['title']}", "", f"来源：{q['source']}", ""]
+            for i, t in enumerate(q["turns"][variant]):
+                L += [f"### 第 {i + 1} 轮", "", "输入：", "", "```text", t["text"] or "（只有图）", "```", ""]
+                if t["images"]: L += ["图：" + "、".join(f"[{Path(x).name}]({x})" for x in t["images"]), ""]
+                for tag, src in (("旧", old), ("新", new)):
+                    a = src[i].get("回答", "（缺）") if i < len(src) else "（缺）"
+                    L += [f"#### {tag}（{lint(a)}）", "", a, ""]
+        (R / f"对照-{variant}{SUF}.md").write_text("\n".join(L), encoding="utf-8")
+        print(variant, "ok")
+
+
+if __name__ == "__main__":
+    main()
