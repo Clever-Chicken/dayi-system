@@ -1,0 +1,85 @@
+# 群聊回放和盲测
+
+会话 3 做的。用群聊版提示词（skill 仓库 `signal-systems-qa/dist/SOUL-group.md`）把题集里的题一道道喂给模型，渲染出学生会收到的两条（文字加卡片），记用时和 token；训练集拿来找问题改提示词，测试集两个模型盲测打分。含学生照片、昵称和原话，只在本机看，不传外部网站。
+
+## 现状（2026-11-27 北京时间）
+
+- **训练集**：40 道按推荐改了 11 条候选，答错从 3 道降到 0，能直接发从 25 道升到 37 道（审查子代理判的，不是盲审），用时最长从 293 秒降到 118 秒。
+  - 详见 `候选-2026-11-27.md`。
+  - 提示词在 skill 仓库 `33db37ca`、`3931c6dc`，私聊两份逐字不变。
+- **测试集**：用 `3931c6dc` 的提示词，Sonnet 5.5 和 Opus 5.5 各跑了 30 道（xhigh）。
+  - 两边严格格式都是 30/30，图全编成，没有公式被裁，没有超 4 分钟的。
+  - 打分页已生成，等用户打分。
+- **打分前别看** `回放-test-*.md` 和 `runs/test-*/`：里面按模型列了每道的回答和用时，看了就不盲了。
+
+## 待你做的
+
+1. **打分**：
+   - 先执行 `python3 -I 群聊/回放/serve.py`，再在内置浏览器开 `http://127.0.0.1:8772/群聊/回放/打分.html`。
+   - 每道给 A、B 各点一档，看错图的勾上；备注可不填。
+   - 打完告诉 agent 跑 `summarize.py`。
+2. **定用哪个模型**：看 `结果-<日期>.md`。
+3. **定思考强度**：现在是 xhigh。high 的对照数据在 `候选-2026-11-27.md`「用时」一节。
+4. **看候选里代你定的几条**：`候选-2026-11-27.md` 末尾「代用户定的」，要推翻的说一声。
+
+## 怎么用
+
+都在仓库根目录执行。
+
+**回放**（后台、多道并发；一道题的所有轮在一个 `claude -p` 进程里一轮轮发）：
+
+```bash
+python3 -I 群聊/回放/replay.py --set train --label train-s2 --jobs 6
+```
+
+```bash
+python3 -I 群聊/回放/replay.py --set test --label test-opus --model claude-opus-5-5
+```
+
+- `--effort` 默认 xhigh，`--only` 只跑几道，`--render-only` 不重跑模型、只按 `reply.txt` 重新渲染（会话 1 修了渲染器后用）。
+- 统计（用时分布、token、格式、出图，外加 `群聊/题集/机检/machine_check.py` 的规则）：`python3 -I 群聊/回放/stats.py train-s2 [--compare train-s1]`，出 `回放-<label>.md`。
+- 卡片里被裁掉的公式：`python3 -I 群聊/回放/check_clip.py train-s2`，写 `runs/<label>/clip.json`。
+
+**盲测打分**：
+
+```bash
+python3 -I 群聊/回放/make_blind.py --labels test-sonnet,test-opus
+```
+
+```bash
+python3 -I 群聊/回放/serve.py
+```
+
+然后在内置浏览器里开 `http://127.0.0.1:8772/群聊/回放/打分.html`。每点一下就存进 `打分.json`，可以关掉再接着打。打完：
+
+```bash
+python3 -I 群聊/回放/summarize.py
+```
+
+出 `结果-<北京时间日期>.md`：每个模型的答错率、能直接发的比例、分类别结果、平均 token 和用时、超时次数、看错图的题，和第 53 条的通过标准比。
+
+## 口径
+
+- **调用**：`claude -p --system-prompt-file SOUL-group.md --tools "" --setting-sources ""`，题图作为 base64 图片块，在空的临时目录里跑，不存会话。
+  - 加 `--setting-sources ""` 是因为不加时 claude -p 会把用户自己的输出风格（Concise）和 advisor 说明塞进上下文。会话 1 的画图实测和会话 2 的机检 g1–g3 没加，用时和本目录的不能直接比。
+  - 加了以后上下文里还剩 claude -p 自己的环境段和一段账号提醒；Hermes 也会加自己的平台提示。两边都不是纯 SOUL。
+- **思考强度**：`--effort xhigh`，对齐 bot4 的 `reasoning_effort: xhigh`。Hermes 怎么把它换成 API 参数没在台式机上核（会话 3 不动台式机），按名字推断是同一档。
+- **用时**：
+  - 文字：从发出到流里出现单独一行 `<<<CARD` 的时刻，插件这时发第 1 条；没卡片就是写完的时刻。
+  - 整段：模型写完加 Mac 上渲染卡片的时间。台式机渲染一张卡片要 2.5–4.4 秒，比 Mac 慢 1–2 秒，没加进来。
+  - 超 4 分钟按第 50 条只发文字、卡片作废；超 5 分钟超过总上限；文字就超 5 分钟是学生什么都收不到。
+- **token**：从 stream-json 的 result 事件读，思考 token 是 `output_tokens_details.thinking_tokens`，已含在输出里。费用是 claude -p 报的标价，中转站实际扣的另算。
+- **引用追问**（题集里 `quote: prev` 的那轮）：在文字前加一行「（引用了你上一条回复）」，同 `machine_check.py`。插件真实怎么写由会话 4 定。
+
+## 文件
+
+| 文件 | 作用 |
+|---|---|
+| `replay.py` | 回放：跑模型、调 `群聊/render/render_reply.py`、记用时 token |
+| `stats.py` → `回放-<label>.md` | 每轮回放的统计和机检 |
+| `check_clip.py` | 查卡片里比卡片宽、被裁掉的公式（render 的 report.json 查不出来） |
+| `make_blind.py` → `打分.html`、`盲测/对应.json` | 测试集两份回答按固定种子打乱成 A、B；对应关系只在 `对应.json`，页面里没有模型名、用时、token |
+| `serve.py` | 只听 127.0.0.1 的打分服务，只给打分页、`盲测/img/`、`data/days/resources/`；分数写 `打分.json` |
+| `summarize.py` → `结果-<日期>.md` | 打完分后的汇总 |
+| `候选-<日期>.md` | 训练集回放找到的问题和提示词候选修改 |
+| `runs/<label>/` | 每道题一个目录：`meta.json`（用时、token、渲染结果）、`t<N>/reply.txt`（模型原样回复）、`t<N>/render/`（`text.txt`、`card.png`、`report.json`）；`run.json` 记模型、思考强度、提示词 md5 和 skill 仓库提交号。`stream.jsonl`、`stderr.txt`、`build/`、`figs/` 不进 git |

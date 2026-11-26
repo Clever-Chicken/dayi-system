@@ -1,0 +1,146 @@
+"""盲测打完分后的汇总：解开 A、B，按模型出答错率、能直接发的比例、分类别结果、token、用时、超时、看错图。
+
+    python3 -I 群聊/回放/summarize.py [--date 2026-11-27]   → 群聊/回放/结果-<北京时间日期>.md
+
+读 打分.json（serve.py 写的）、盲测/对应.json（make_blind.py 写的）、runs/<label>/*/meta.json（replay.py 写的）。
+没打完也能跑：只算 A、B 都打了档的题，没打的列出来。
+通过标准（决策第 53 条）：每 20 条答错不超过 1 条（答错率 ≤ 5%），能直接发的至少 70%。
+"""
+import argparse, json, statistics, time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+GRADES = ("能直接发", "要小改", "答错了")
+
+def bj(fmt):
+    """北京时间（这台 Mac 的时区不是北京）。"""
+    from datetime import datetime, timedelta, timezone
+    return datetime.now(timezone(timedelta(hours=8))).strftime(fmt)
+
+
+
+def pct(xs, p):
+    xs = sorted(xs)
+    if not xs:
+        return None
+    k = (len(xs) - 1) * p
+    lo, hi = int(k), min(int(k) + 1, len(xs) - 1)
+    return round(xs[lo] + (xs[hi] - xs[lo]) * (k - lo), 1)
+
+
+def ratio(a, b):
+    return f"{a}/{b}（{100 * a / b:.0f}%）" if b else "—"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--date", default=datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d"))
+    a = ap.parse_args()
+    mp = json.loads((HERE / "盲测/对应.json").read_text(encoding="utf-8"))
+    scores = json.loads((HERE / "打分.json").read_text(encoding="utf-8")).get("scores", {}) if (HERE / "打分.json").exists() else {}
+    qs = {json.loads(l)["id"]: json.loads(l) for l in open(ROOT / "群聊/题集/test.jsonl", encoding="utf-8")}
+    labels = mp["labels"]
+    runs = {lab: json.loads((HERE / "runs" / lab / "run.json").read_text(encoding="utf-8")) for lab in labels}
+    name = {lab: runs[lab]["model"] for lab in labels}
+    metas = {lab: {qid: json.loads((HERE / "runs" / lab / qid / "meta.json").read_text(encoding="utf-8")) for qid in qs} for lab in labels}
+
+    # 每道题每个模型的分
+    per = {lab: {} for lab in labels}
+    notes, unfinished = {}, []
+    for qid in qs:
+        s = scores.get(qid) or {}
+        if not ((s.get("A") or {}).get("grade") and (s.get("B") or {}).get("grade")):
+            unfinished.append(qid)
+            continue
+        for side in "AB":
+            per[mp["map"][qid][side]][qid] = s[side]
+        if s.get("note"):
+            notes[qid] = s["note"]
+
+    done = len(qs) - len(unfinished)
+    out = [f"# 群聊盲测结果 {a.date}", "",
+           f"测试集 30 道真题，{' 和 '.join(name[l] for l in labels)} 各答一遍，思考 {runs[labels[0]]['effort']}，"
+           f"提示词 md5 `{runs[labels[0]].get('soul_md5')}`（skill 仓库 {runs[labels[0]].get('skill_head')}）。"
+           f"A、B 按固定种子 {mp['seed']} 打乱，对应关系在 `盲测/对应.json`，打分时页面上看不到。用户在 `打分.html` 上打的分在 `打分.json`。",
+           f"汇总时间 {bj('%Y-%m-%d %H:%M')}（北京时间），由 `summarize.py` 生成。", ""]
+    if unfinished:
+        out += [f"**还没打完**：{done}/30 道 A、B 都打了档，下面只算这 {done} 道。没打完的：{'、'.join(unfinished)}。", ""]
+
+    # 结论表
+    out += ["## 结论", "", "通过标准（第 53 条）：每 20 条答错不超过 1 条（答错率 ≤ 5%），能直接发的至少 70%。", "",
+            "| 模型 | 打了 | 能直接发 | 要小改 | 答错了 | 答错率 ≤ 5% | 能直接发 ≥ 70% | 过没过 |", "|---|---|---|---|---|---|---|---|"]
+    for lab in labels:
+        g = [v["grade"] for v in per[lab].values()]
+        n = len(g)
+        ok, fix, bad = (sum(1 for x in g if x == k) for k in GRADES)
+        p1 = n and bad / n <= 0.05
+        p2 = n and ok / n >= 0.70
+        out.append(f"| {name[lab]} | {n} | {ratio(ok, n)} | {ratio(fix, n)} | {ratio(bad, n)} | {'是' if p1 else '否'} | {'是' if p2 else '否'} | "
+                   f"{'**过**' if p1 and p2 else '没过'} |")
+    out.append("")
+
+    # 分类别
+    intents = sorted({q["intent"] for q in qs.values()})
+    out += ["## 分类别", "", "每格是 能直接发 / 要小改 / 答错了。", "", "| 类别 | 题数 | " + " | ".join(name[l] for l in labels) + " |",
+            "|---|---|" + "---|" * len(labels)]
+    for it in intents:
+        ids = [qid for qid in qs if qs[qid]["intent"] == it and qid not in unfinished]
+        cells = []
+        for lab in labels:
+            g = [per[lab][qid]["grade"] for qid in ids]
+            cells.append(" / ".join(str(sum(1 for x in g if x == k)) for k in GRADES))
+        out.append(f"| {it} | {len(ids)} | " + " | ".join(cells) + " |")
+    out.append("")
+
+    # token、用时、费用（30 道全算，不管打没打）
+    out += ["## token、用时、费用", "",
+            "30 道全算（和打没打分无关）。用时口径同 `stats.py`：文字是插件能发第 1 条的时刻，整段是模型写完加 Mac 渲染卡片；"
+            "超 4 分钟按第 50 条只发文字，超 5 分钟超过总上限。费用是 claude -p 报的标价，中转站实际扣的另算。", "",
+            "| 模型 | 输入 token 平均 | 输出 token 平均 | 其中思考 | 文字用时 中位 / p90 / 最长 s | 整段用时 中位 / p90 / 最长 s | 超 4 分钟 | 超 5 分钟 | 文字就超 5 分钟 | 出卡片 | 格式不对 | 图编成 | 费用平均（美元/题） |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for lab in labels:
+        ts = [t for m in metas[lab].values() for t in m["turns"]]
+        ok_t = [t for t in ts if not t.get("error")]
+        tx = [t["text_s"] for t in ok_t]
+        tt = [t["total_s"] for t in ok_t]
+        figs = sum(t["render"]["figs"] for t in ok_t)
+        out.append(f"| {name[lab]} | {round(statistics.mean(t['in'] for t in ok_t))} | {round(statistics.mean(t['out'] for t in ok_t))} | "
+                   f"{round(statistics.mean((t.get('thinking') or 0) for t in ok_t))} | {pct(tx, .5)} / {pct(tx, .9)} / {max(tx)} | "
+                   f"{pct(tt, .5)} / {pct(tt, .9)} / {max(tt)} | {sum(t['over_4min'] for t in ok_t)} | {sum(t['over_5min'] for t in ok_t)} | "
+                   f"{sum(t['text_over_5min'] for t in ok_t)} | {sum(1 for t in ok_t if t['render']['has_card'])} | "
+                   f"{sum(1 for t in ok_t if not t['render']['format_ok'])} | {sum(t['render']['figs_ok'] for t in ok_t)}/{figs} | "
+                   f"{statistics.mean((t.get('cost_usd') or 0) for t in ok_t):.3f} |")
+        if len(ok_t) < len(ts):
+            out.append(f"| {name[lab]} 没跑完 | {len(ts) - len(ok_t)} 道 |" + " |" * 11)
+    out.append("")
+
+    # 看错图
+    out += ["## 看错图的题", ""]
+    mis = []
+    for qid in qs:
+        hit = [name[lab] for lab in labels if (per[lab].get(qid) or {}).get("misread")]
+        if hit:
+            mis.append(f"- {qid}（{qs[qid]['intent']}，{len(qs[qid]['images'])} 张图）：{'、'.join(hit)}" + (f"。备注：{notes[qid]}" if qid in notes else ""))
+    out += (mis or ["- 没有勾看错图的"]) + [""]
+    out += ["第 51 条：看错图的如果多是印刷体、公式密的解析页，再考虑只对这类图加 MinerU（第二版）。", ""]
+
+    # 逐题
+    out += ["## 逐题", "", "| id | 类别 | " + " | ".join(name[l] for l in labels) + " | 备注 |", "|---|---|" + "---|" * len(labels) + "---|"]
+    for qid in qs:
+        cells = []
+        for lab in labels:
+            v = per[lab].get(qid)
+            t = metas[lab][qid]["turns"][-1]
+            tm = f"{t.get('total_s')} s"
+            cells.append(f"{v['grade'] + ('，看错图' if v.get('misread') else '') if v else '没打'}（{tm}）")
+        out.append(f"| {qid} | {qs[qid]['intent']} | " + " | ".join(cells) + f" | {notes.get(qid, '').replace('|', '｜')} |")
+    out.append("")
+    f = HERE / f"结果-{a.date}.md"
+    f.write_text("\n".join(out), encoding="utf-8")
+    print(f.name, f"打完 {done}/30")
+
+
+if __name__ == "__main__":
+    main()
