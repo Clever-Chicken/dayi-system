@@ -1,0 +1,19 @@
+\documentclass[border=2pt]{standalone}
+\input{tikz-preamble}
+% 样图 04（序列杆状图）。序列、傅里叶系数线谱照这张。
+% 支持：序列、傅里叶系数线谱；序列杆和顶端黑点（\sequp、\seqdn）、零值黑点（\seqzero）、杆值写在点旁。
+\begin{document}
+\begin{tikzpicture}[x=0.9cm, y=1.9cm]
+  \examaxis{-2.6}{2.75}{-0.35}{1.4}{$n$}{$x(n)$}
+  \sequp{-1}{0.5}\sequp{0}{1}\sequp{1}{0.5}\seqzero{-2}\seqzero{2}
+  % 杆顶数字在点旁上方；零值点的数字在轴下，让开黑点写 below=2.5pt。0 照源图在原点左下。
+  \node[numlbl, above left] at (-1,0.5) {$0.5$};
+  \node[numlbl, above right] at (1,0.5) {$0.5$};
+  \node[numlbl, right] at (0,1) {$1$};
+  \node[numlbl, below=2.5pt] at (-2,0) {$-2$};
+  \node[numlbl, below] at (-1,0) {$-1$};
+  \node[numlbl, below left] at (0,0) {$0$};
+  \node[numlbl, below] at (1,0) {$1$};
+  \node[numlbl, below=2.5pt] at (2,0) {$2$};
+\end{tikzpicture}
+\end{document}

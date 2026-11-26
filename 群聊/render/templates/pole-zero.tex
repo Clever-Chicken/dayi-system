@@ -1,0 +1,19 @@
+\documentclass[border=2pt]{standalone}
+\input{tikz-preamble}
+% 样图 10（z 平面虚线单位圆）。零极点照这张；s 平面照样图 08，轴名写 $jIm[s]$、$Re[s]$，不画单位圆。
+% 支持：极点叉（\pole）、零点圈（\zero）、z 平面单位圆、复根投影虚线、重根 (2)、铺在分布图上的竖带、圆内、圆环、半平面收敛域（\roclines）。
+\begin{document}
+% 单位圆黑虚线。复根用虚线投影到两轴，投影线从轴画到根。叉和圈压在线上面，所以根最后画。
+\begin{tikzpicture}[x=1.7cm, y=1.7cm]
+  \examaxis{-1.4}{1.95}{-1.35}{1.35}{$Re[z]$}{$jIm[z]$}
+  \draw[inkdash] (0,0) circle[radius=1];
+  \draw[inkdash] (0,0.5) -- (0.5,0.5) -- (0.5,-0.5) -- (0,-0.5);
+  \node[numlbl, left] at (0,0.5) {$\dfrac{j}{2}$};
+  \node[numlbl, left] at (0,-0.5) {$-\dfrac{j}{2}$};
+  \node[numlbl, below left] at (-1,0) {$-1$};
+  \node[numlbl, below right, xshift=2pt] at (0,0) {$0$};
+  \node[numlbl, anchor=north west] at (0.58,0) {$\dfrac{1}{2}$};
+  \node[numlbl, below right] at (1,0) {$1$};
+  \zero{0}{0};\pole{0.5}{0.5};\pole{0.5}{-0.5};
+\end{tikzpicture}
+\end{document}

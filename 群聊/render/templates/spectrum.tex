@@ -1,0 +1,28 @@
+\documentclass[border=2pt]{standalone}
+\input{tikz-preamble}
+% 样图 05（正负矩形幅频）。幅度谱、连续频谱照这张。
+% 支持：幅度谱、连续频谱；幅度谱的瓣和块、周期延拓、瓣心刻度线、宽度双向箭头、周期省略号（\periodots）、滤掉的谱（inkfilt 红虚线）。
+\begin{document}
+% 正频率的块在轴上、负的在轴下；块的竖边是函数自己的边，用 inkwave。高度虚线从块顶拉到纵轴。
+% 瓣心标在块内轴上：没有线落到这一点，补红刻度线，刻度线旁的数字写 below=2.5pt、above=2.5pt 让开。宽度用双向箭头标在轴下，虚线从块边拉到箭头。
+\begin{tikzpicture}[x=1.15cm, y=1.35cm]
+  \examaxis{-2.6}{2.6}{-1.05}{1.25}{$w$}{$|H(jw)|$}
+  \draw[inkwave] plot coordinates {(-2.1,-0.5) (-0.9,-0.5)};
+  \draw[inkwave] plot coordinates {(0.9,0.5) (2.1,0.5)};
+  % 块的竖边是函数自己的边，单独画。
+  \draw[inkwave] (-2.1,0) -- (-2.1,-0.5);\draw[inkwave] (-0.9,0) -- (-0.9,-0.5);
+  \draw[inkwave] (0.9,0) -- (0.9,0.5);\draw[inkwave] (2.1,0) -- (2.1,0.5);
+  \draw[inkdash] (0,0.5) -- (0.9,0.5);
+  \draw[inkdash] (0,-0.5) -- (-0.9,-0.5);
+  \xtick{1.5}\xtick{-1.5}
+  \node[numlbl, below=2.5pt] at (1.5,0) {$w_c$};
+  \node[numlbl, above=2.5pt] at (-1.5,0) {$-w_c$};
+  \node[numlbl, below left] at (0,0) {$0$};
+  \node[numlbl, left] at (0,0.5) {$\dfrac{1}{2}$};
+  \node[numlbl, right] at (0,-0.5) {$-\dfrac{1}{2}$};
+  \draw[inkdash] (0.9,0) -- (0.9,-0.55);
+  \draw[inkdash] (2.1,0) -- (2.1,-0.55);
+  \draw[axisink, line width=0.65pt, <->] (0.9,-0.48) -- (2.1,-0.48);
+  \node[numlbl, below] at (1.5,-0.48) {$2w_0$};
+\end{tikzpicture}
+\end{document}

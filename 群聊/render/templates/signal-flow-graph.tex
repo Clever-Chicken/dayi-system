@@ -1,0 +1,35 @@
+\documentclass[border=2pt]{standalone}
+\input{tikz-preamble}
+% 样图 13（串联上下弧）。流图照这张，结点照原图 O09、O21 画空心红圈。
+% 支持：空心红结点（sfgnd）、黑直支路和红弧（sfgbr、sfgarc，箭头在中点）、支路增益、延时 z^{-n} 和 s^{-n}、换行的斜直支路、分组虚线框（\groupframe）。
+\begin{document}
+% 前向主线排成一条横链，直支路黑色、箭头在中点；往回走、跳过结点（含跳过结点引到输出）的支路走红弧，箭头在弧中点。题面图源图方框式的直角走线也改画成这样，子系统框照圈。
+% 主链放不下的环另起一行，从主链结点用斜直支路接过去：\draw[sfgbr] (L) -- (j2);
+% 直支路的增益写在上方，弧的增益写在弧内侧，上弧在箭头下方、下弧在箭头上方，离箭头 2pt。
+% 同一行的弧左右对称：上弧 out=θ、in=180-θ，下弧 out=-θ、in=θ-180。一跳约 65°；跨两跳及以上约 62°、looseness 0.85。
+% 几条同侧弧终止在同一结点：外圈的 θ 大，只在结点汇合，如
+%   \draw[sfgarc] (L) to[out=68, in=112, looseness=0.8] (R);  套在  \draw[sfgarc] (n) to[out=50, in=130, looseness=0.85] (R);  外面。
+% 结点名写在正上方（above=3pt）；放不下时拉长它和左邻点那段线，名字用 anchor=south east 贴着自己的结点，左端离邻点至少约 1 cm。
+\begin{tikzpicture}[x=1cm, y=1cm]
+  \node[sfgnd] (x) at (0,0) {};
+  \node[sfgnd] (a) at (1.9,0) {};
+  \node[sfgnd] (b) at (3.8,0) {};
+  \node[sfgnd] (c) at (5.7,0) {};
+  \node[sfgnd] (d) at (7.6,0) {};
+  \node[sfgnd] (y) at (9.5,0) {};
+  \node[sfglbl, above=3pt] at (x) {$x(t)$};
+  \node[sfglbl, above=3pt] at (y) {$y(t)$};
+  \draw[sfgbr] (x) -- node[sfglbl, above=2pt] {$1$} (a);
+  \draw[sfgbr] (a) -- node[sfglbl, above=2pt] {$s^{-1}$} (b);
+  \draw[sfgbr] (b) -- node[sfglbl, above=2pt] {$3$} (c);
+  \draw[sfgbr] (c) -- node[sfglbl, above=2pt] {$s^{-1}$} (d);
+  \draw[sfgbr] (d) -- node[sfglbl, above=2pt] {$1$} (y);
+  % 弧的控制点比弧顶、弧底远，算进外框会把扁图撑高：弧不计外框，再把最外的弧顶、弧底各加箭头半宽补进外框。
+  \begin{pgfinterruptboundingbox}
+  \draw[sfgarc] (a) to[out=62, in=118, looseness=0.85] node[sfglbl, below=2pt] {$1$} coordinate[pos=0.5] (arctop) (c);
+  \draw[sfgarc] (b) to[out=-115, in=-65, looseness=1.3] node[sfglbl, above=2pt] {$-1$} coordinate[pos=0.5] (arcbot) (a);
+  \draw[sfgarc] (d) to[out=-115, in=-65, looseness=1.3] node[sfglbl, above=2pt] {$-2$} (c);
+  \end{pgfinterruptboundingbox}
+  \path ([yshift=0.8mm]arctop) ([yshift=-0.8mm]arcbot);
+\end{tikzpicture}
+\end{document}

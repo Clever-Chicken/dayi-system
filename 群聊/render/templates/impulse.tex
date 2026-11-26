@@ -1,0 +1,21 @@
+\documentclass[border=2pt]{standalone}
+\input{tikz-preamble}
+% 样图 06（冲激谱加包络）。冲激、冲激线谱照这张；只有冲激没有包络的去掉包络和过零点。
+% 支持：冲激、冲激线谱；冲激（\impup、\impdn，箭长按强度）、黑虚线包络、过零点黑点（\seqzero）、符号强度和符号位置、滤掉的冲激（\filtup、\filtdn）。
+\begin{document}
+% 箭尖落在包络上，箭长与强度成比例；包络画成黑虚线，过零点打黑点。强度写在括号里，放在箭尖右上。
+% 包络用 expr 本身画：pgfmath 的 sin 吃角度，采样点取偶数个、不加 smooth，避开 0/0 和 abs 尖点的过冲。
+\begin{tikzpicture}[x=0.46cm, y=1.25cm]
+  \examaxis{-13.2}{13.2}{-0.2}{2.45}{$w$}{$|Y(w)|$}
+  \draw[inkdash, domain=-12:12, samples=400] plot (\x, {abs(sin(\x*45)/(\x*pi/8))});
+  \impup{-10}{0.255};\impup{-6}{0.424};\impup{-2}{1.273};\impup{2}{1.273};\impup{6}{0.424};\impup{10}{0.255};
+  \seqzero{-12}\seqzero{-8}\seqzero{-4}\seqzero{4}\seqzero{8}\seqzero{12}
+  \node[numlbl, above right] at (2,1.273) {$(4)$};
+  \node[numlbl, above] at (6,0.424) {$\left(\dfrac{4}{3}\right)$};
+  \node[numlbl, above] at (10,0.255) {$\left(\dfrac{4}{5}\right)$};
+  \node[numlbl, below left] at (0,0) {$0$};
+  % 过零点有黑点，那里的数字再往下让 1pt。
+  \node[numlbl, below] at (-6,0) {$-3\pi$};\node[numlbl, below=2.5pt] at (-4,0) {$-2\pi$};\node[numlbl, below] at (-2,0) {$-\pi$};\node[numlbl, below] at (2,0) {$\pi$};
+  \node[numlbl, below=2.5pt] at (4,0) {$2\pi$};\node[numlbl, below] at (6,0) {$3\pi$};\node[numlbl, below=2.5pt] at (8,0) {$4\pi$};\node[numlbl, below] at (10,0) {$5\pi$};
+\end{tikzpicture}
+\end{document}

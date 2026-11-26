@@ -1,0 +1,97 @@
+\usepackage{amsmath}
+\usepackage{fontspec}
+\usepackage{unicode-math}
+\usepackage{xeCJK}
+% 字体照样品：Cambria、Cambria Math，汉字用楷体。12 pt，上下标 8.4 pt。
+% 字体文件在哪由 render_tikz.py 按平台写进 \bogefontdir、\bogekaiti：Mac 是 Word 自带的 DFonts，Windows 是 C:/Windows/Fonts。
+\setmainfont{Cambria.ttc}[Path=\bogefontdir,FontIndex=0]
+\setmathfont{Cambria.ttc}[Path=\bogefontdir,FontIndex=1]
+\setCJKmainfont{\bogekaiti}[Path=\bogefontdir]
+\DeclareMathSizes{12}{12}{8.4}{6}
+\AtBeginDocument{\fontsize{12}{14.4}\selectfont}
+\usepackage{circuitikz}
+\usetikzlibrary{arrows.meta,backgrounds,calc,fit,positioning,decorations.markings,shapes.geometric}
+\definecolor{inkred}{HTML}{FF0000}
+\definecolor{axisink}{HTML}{000000}
+% 线宽照样品 01、08 量：轴、信号、导线、框 0.65pt，虚线 0.65pt 划 3pt 空 1.3pt，箭头实心三角 1.4mm×1.4mm。
+\tikzset{
+  >={Triangle[length=1.4mm,width=1.4mm]},
+  inkaxis/.style={axisink,line width=0.65pt,->},
+  inkwave/.style={inkred,line width=0.65pt,line join=round,line cap=round},
+  inkdash/.style={axisink,line width=0.65pt,line cap=butt,dash pattern=on 3pt off 1.3pt},
+  inkfilt/.style={inkred,line width=0.65pt,line cap=butt,dash pattern=on 3pt off 1.3pt},
+  inkframe/.style={draw=axisink,line width=0.65pt,dash pattern=on 3pt off 1.3pt,rounded corners=6pt,inner sep=0.25cm},
+  axislbl/.style={axisink,inner sep=1.5pt},
+  numlbl/.style={axisink,inner sep=1.5pt},
+  blkbox/.style={draw=axisink,line width=0.65pt,rectangle,rounded corners=3pt,minimum width=0.9cm,minimum height=0.65cm,inner sep=3pt,fill=white},
+  blkwire/.style={inkred,line width=0.65pt},
+  blkarr/.style={inkred,line width=0.65pt,->},
+  adder/.style={circle,draw=axisink,line width=0.65pt,minimum size=0.6cm,inner sep=0pt,fill=white},
+  mixer/.style={adder},
+  sfgnd/.style={circle,draw=inkred,fill=white,line width=0.65pt,minimum size=0.14cm,inner sep=0pt,outer sep=0pt},
+  sfgbr/.style={axisink,line width=0.65pt,decoration={markings,mark=at position 0.5 with {\arrow[xshift=0.7mm]{>}}},postaction={decorate}},
+  sfgarc/.style={inkred,line width=0.65pt,decoration={markings,mark=at position 0.5 with {\arrow[xshift=0.7mm]{>}}},postaction={decorate}},
+  sfglbl/.style={axisink,inner sep=1.5pt},
+  vcirc/.style={circle,draw=axisink,line width=0.65pt,minimum size=0.6cm,inner sep=0pt,fill=white},
+  inkwire/.style={inkred,line width=0.65pt,circuitikz/color=axisink},
+  hatch/.style={inkred,line width=0.5pt},
+}
+\ctikzset{resistor=european,inductor=american,bipoles/thickness=1,bipoles/length=1.0cm,label distance=3pt,bipole label style/.append style={text=axisink},bipole annotation style/.append style={text=axisink}}
+% 受控电压源 to[cvsourceAM] 的菱形：沿支路 1.2、横向 0.7，高宽比约 1.7，正负号在菱形里拉开。
+\ctikzset{bipoles/cvsourceam/width=1.2,bipoles/cvsourceam/height=.7,bipoles/vsourceam/margin=1.0}
+% 轴：横轴名在箭头下方、右端齐箭尖；纵轴名在箭头右侧、顶边齐箭尖。可选参数是纵轴立在的横坐标，缺省 0。
+\newcommand{\examaxis}[7][0]{\draw[inkaxis](#2,0)--(#3,0)node[anchor=north east,axislbl,yshift=-1pt]{#6};\draw[inkaxis](#1,#4)--(#1,#5)node[anchor=north west,axislbl,xshift=1pt]{#7};}
+% 刻度线：红色短线骑在轴上，总长 0.14cm。\ytick 的可选参数同 \examaxis，是纵轴的横坐标。
+\newcommand{\xtick}[1]{\draw[inkred,line width=1pt,line cap=butt]([yshift=-0.07cm]#1,0)--([yshift=0.07cm]#1,0);}
+\newcommand{\ytick}[2][0]{\draw[inkred,line width=1pt,line cap=butt]([xshift=-0.07cm]#1,#2)--([xshift=0.07cm]#1,#2);}
+% 断轴 //：两条平行斜线，与轴成 70°，各长 0.28cm，心距 0.12cm。{断口中心}{0} 断横轴，{断口中心}{90} 断纵轴。
+% 断口两侧的轴段收到 ($(断口中心)+(\pm\axisbreaksep,0)$)，即斜线外沿。
+\newcommand{\axisbreaksep}{0.071cm}
+\newcommand{\spanbreak}[2]{\begin{scope}[shift={(#1)},rotate={#2}]\draw[axisink,line width=0.65pt,line cap=butt]($(-0.06cm,0)+(70:0.14cm)$)--($(-0.06cm,0)+(70:-0.14cm)$);\draw[axisink,line width=0.65pt,line cap=butt]($(0.06cm,0)+(70:0.14cm)$)--($(0.06cm,0)+(70:-0.14cm)$);\end{scope}}
+% 冲激：红色箭头。滤掉的冲激：红色虚线箭头。
+\newcommand{\impup}[2]{\draw[inkred,line width=0.65pt,line cap=butt,->](#1,0)--(#1,#2);}
+\newcommand{\impdn}[2]{\draw[inkred,line width=0.65pt,line cap=butt,->](#1,0)--(#1,-#2);}
+\newcommand{\filtup}[2]{\draw[inkfilt,->](#1,0)--(#1,#2);}
+\newcommand{\filtdn}[2]{\draw[inkfilt,->](#1,0)--(#1,-#2);}
+% 冲激偶：该点两侧紧贴一上一下两支等长箭头，墨水同 \impup。\dblup 系数为正，左支朝上、右支朝下；\dbldn 系数为负，反过来。h 是箭长（数据单位）。
+\newcommand{\dblgap}{0.16cm}
+\newcommand{\dblup}[2]{\draw[inkred,line width=0.65pt,line cap=butt,->]([xshift=-\dblgap]#1,0)--([xshift=-\dblgap]#1,#2);\draw[inkred,line width=0.65pt,line cap=butt,->]([xshift=\dblgap]#1,0)--([xshift=\dblgap]#1,-#2);}
+\newcommand{\dbldn}[2]{\draw[inkred,line width=0.65pt,line cap=butt,->]([xshift=-\dblgap]#1,0)--([xshift=-\dblgap]#1,-#2);\draw[inkred,line width=0.65pt,line cap=butt,->]([xshift=\dblgap]#1,0)--([xshift=\dblgap]#1,#2);}
+% 序列：红杆，顶端黑实心点；零值只在轴上打黑点。
+\newcommand{\sequp}[2]{\draw[inkred,line width=0.8pt,line cap=butt](#1,0)--(#1,#2);\fill[axisink](#1,#2)circle(1.6pt);}
+\newcommand{\seqdn}[2]{\draw[inkred,line width=0.8pt,line cap=butt](#1,0)--(#1,-#2);\fill[axisink](#1,-#2)circle(1.6pt);}
+\newcommand{\seqzero}[1]{\fill[axisink](#1,0)circle(1.6pt);}
+% 周期延续的省略号：三个黑实心点，心距 0.16cm，中间那个落在给定点。
+\newcommand{\periodots}[2]{\fill[axisink]([xshift=-0.16cm]#1,#2)circle(0.9pt);\fill[axisink](#1,#2)circle(0.9pt);\fill[axisink]([xshift=0.16cm]#1,#2)circle(0.9pt);}
+% 极点红斜叉，外框约 2.4mm；零点红空心圆，半径 0.11cm；线宽 1pt。纸面尺寸，不随坐标放大。
+\newcommand{\pole}[2]{\draw[inkred,line width=1pt]($(#1,#2)+(-0.105cm,-0.105cm)$)--($(#1,#2)+(0.105cm,0.105cm)$);\draw[inkred,line width=1pt]($(#1,#2)+(-0.105cm,0.105cm)$)--($(#1,#2)+(0.105cm,-0.105cm)$);}
+\newcommand{\zero}[2]{\draw[inkred,line width=1pt](#1,#2) circle[radius=0.11cm];}
+% 卷积图解的积分区间：横轴上 [#1, #2] 画一条 4pt 浅红粗线（inkred 45%，#FF8C8C），写在第一条画线命令之前，轴压在它上面。
+% 两份一正一负时几何交集读不出积分区间，涂面不直观，只标区间。例：\overlapspan{-9/2}{-1}
+\tikzset{inkspan/.style={inkred!45,line width=4pt,line cap=butt}}
+\newcommand{\overlapspan}[2]{\draw[inkspan](#1,0)--(#2,0);}
+% 不进位乘法竖式（nocarry.tex）：\ncrow{行}{起列}{数,…} 排一行数，第 k 个数居中在 x=起列+k、基线在 y=-行；横线 ncrule 同轴线，0.65pt 黑。
+\tikzset{ncrule/.style={axisink,line width=0.65pt}}
+\newcommand{\ncrow}[3]{\foreach \v [count=\k from 0] in {#3}{\node[numlbl,anchor=base] at (\k+#2,-#1) {$\v$};}}
+% 收敛域斜线：红色，45°，垂直间距 0.18cm，铺在当前 clip 里。
+\newcommand{\roclines}{\begin{scope}[x=1cm,y=1cm]\foreach \i in {-48,...,48}{\draw[hatch](-20,{\i*0.2546-20})--(20,{\i*0.2546+20});}\end{scope}}
+% 加法器圆里一个 Σ；乘法器圆里一个两端碰圆周的叉。
+\newcommand{\addersigma}[1]{\node[axisink,inner sep=0pt] at (#1.center) {$\Sigma$};}
+\newcommand{\mixercross}[1]{\draw[axisink,line width=0.65pt]($(#1.center)+(-0.212cm,-0.212cm)$)--($(#1.center)+(0.212cm,0.212cm)$);\draw[axisink,line width=0.65pt]($(#1.center)+(-0.212cm,0.212cm)$)--($(#1.center)+(0.212cm,-0.212cm)$);}
+% 电源圆 vcirc 里的一条直径：电压源取与支路平行的那条（竖支路 \vbarv，横支路 \vbarh），电流源取垂直的那条（竖支路 \ibarv，横支路 \ibarh）。
+\newcommand{\vbarv}[1]{\draw[axisink,line width=0.65pt](#1.north)--(#1.south);}
+\newcommand{\vbarh}[1]{\draw[axisink,line width=0.65pt](#1.west)--(#1.east);}
+\newcommand{\ibarv}[1]{\draw[axisink,line width=0.65pt](#1.west)--(#1.east);}
+\newcommand{\ibarh}[1]{\draw[axisink,line width=0.65pt](#1.north)--(#1.south);}
+% 框里嵌小坐标图的方框：blkbox 撑到 #3 宽、#4 高，框心在 #2，不写字；小图另在 scope 里画。
+\newcommand{\insetbox}[4]{\node[blkbox,minimum width=#3,minimum height=#4](#1)at(#2){};}
+% 分组虚线框：inkframe 圈住 fit 列出的结点、增益结点和弧上的点，组名写在框上方正中。框结点名是 grp-<框名>，不和结点 id 撞。
+% 例：弧写 coordinate[pos=0.5] (g2top) 取弧顶，并排的框借别组的顶点对齐：\groupframe{g1}{(a1)(b1)(gain1)(a1|-g2top)}{$H_{1}(s)$}
+\newcommand{\groupframe}[3]{\node[inkframe,fit={#2}](grp-#1){};\node[axislbl,anchor=south]at(grp-#1.north){#3};}
+% 分图号：写在 tikzpicture 末尾、\groupfit 之前，居中在已画内容下方，字母斜体、括号正体，离上方的字约 0.2 cm。例：\subfig{a}
+\newcommand{\subfig}[1]{\node[axislbl,anchor=north] at ([yshift=-0.1cm]current bounding box.south) {$(#1)$};}
+% 同组对齐：原来给 Word 里并排的几张图对齐横轴用，卡片里一次只放一张，用不着，留着只为旧图能编。
+\newcommand{\groupfit}[2]{\path (current bounding box.center |- 0,0) +(0pt,{2pt-(#1)}) +(0pt,{(#2)-(#1)-2pt-0.05cm});}
+% 分支点、电路 T 形结点的黑实心点；端口的空心小圆，写在全部导线之后。
+\newcommand{\tap}[1]{\fill[axisink](#1)circle(1.6pt);}
+\newcommand{\port}[1]{\draw[axisink,line width=0.65pt,fill=white](#1)circle(1.8pt);}

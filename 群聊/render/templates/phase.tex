@@ -1,0 +1,22 @@
+\documentclass[border=2pt]{standalone}
+\input{tikz-preamble}
+% 样图 07 右块（相频）。相位谱照这张；幅频和相频各画一张。
+% 支持：相位谱；折线和阶梯相位、跳变竖边、饱和段高度虚线、转折点竖虚线。
+\begin{document}
+% 饱和段的高度虚线拉到纵轴，转折点的竖虚线拉到横轴；数字放在虚线的另一侧。
+\begin{tikzpicture}[x=0.27cm, y=0.24cm]
+  \examaxis{-13}{13}{-7.4}{8.3}{$w$}{$\varphi(w)$}
+  \draw[inkwave] plot coordinates {(-10.8,5) (-5,5)};
+  \draw[inkwave] plot coordinates {(-5,5) (5,-5)};
+  \draw[inkwave] plot coordinates {(5,-5) (10.8,-5)};
+  \draw[inkdash] (-5,5) -- (-5,0);
+  \draw[inkdash] (-5,5) -- (0,5);
+  \draw[inkdash] (5,-5) -- (5,0);
+  \draw[inkdash] (5,-5) -- (0,-5);
+  \node[numlbl, right] at (0,5) {$5$};
+  \node[numlbl, left] at (0,-5) {$-5$};
+  \node[numlbl, below] at (-5,0) {$-5$};
+  \node[numlbl, above] at (5,0) {$5$};
+  \node[numlbl, below left] at (0,0) {$0$};
+\end{tikzpicture}
+\end{document}

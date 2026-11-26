@@ -1,0 +1,20 @@
+\documentclass[border=2pt]{standalone}
+\input{tikz-preamble}
+% 样图 01（样品梯形）。波形照这张；冲激照 impulse.tex，序列照 sequence.tex。
+% 支持：时域波形；连续波形、跳变和支撑端的竖边、引导虚线、刻度线（\xtick、\ytick）、断轴（\spanbreak）、周期省略号（\periodots）、冲激（\impup、\impdn）、冲激偶（\dblup、\dbldn）、卷积图解的浅红积分区间（\overlapspan）、立在别处的纵轴（\examaxis 可选参数）。
+\begin{document}
+% 横纵各按真实比例。内容（含字）画到 3–4 cm 高。轴比最外的数据多出约 0.6 cm。
+\begin{tikzpicture}[x=1.75cm, y=0.95cm]
+  \examaxis{-0.3}{4.34}{-0.45}{2.63}{$t$}{$h(t)$}
+  \draw[inkwave] plot coordinates {(0,0) (1,2) (3,2) (4,0)};
+  % 引导虚线从波形上的点拉到轴上；该高度没有线落到纵轴，纵轴补红刻度线。
+  \draw[inkdash] (1,2) -- (1,0);
+  \draw[inkdash] (3,2) -- (3,0);
+  \ytick{2}
+  \node[numlbl, below right] at (0,0) {$0$};
+  \node[numlbl, below] at (1,0) {$1$};
+  \node[numlbl, below] at (3,0) {$3$};
+  \node[numlbl, below] at (4,0) {$4$};
+  \node[numlbl, left, xshift=-1pt] at (0,2) {$2$};
+\end{tikzpicture}
+\end{document}

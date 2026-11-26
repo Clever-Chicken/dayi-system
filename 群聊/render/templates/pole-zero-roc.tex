@@ -1,0 +1,18 @@
+\documentclass[border=2pt]{standalone}
+\input{tikz-preamble}
+% 圆外的收敛域单画一张，照这张：不画根和单位圆，斜线铺在与边界圆同心、半边长 1.4 倍边界半径的正方形里，圆内留白。
+% 支持：圆外收敛域；斜线阴影（\roclines）、边界虚线圆。
+\begin{document}
+\begin{tikzpicture}[x=1.45cm, y=1.45cm]
+  \begin{scope}
+    \clip (-0.84,-0.84) rectangle (0.84,0.84);
+    \roclines
+    \fill[white] (0,0) circle[radius=0.6];
+  \end{scope}
+  \draw[inkdash] (0,0) circle[radius=0.6];
+  % 轴只比正方形多出箭头；横轴名挪到箭头右侧，让开斜线。
+  \draw[inkaxis] (-0.84,0) -- (1.0,0) node[anchor=west, axislbl] {$Re[z]$};
+  \draw[inkaxis] (0,-0.84) -- (0,1.0) node[anchor=west, axislbl] {$jIm[z]$};
+  \node[numlbl, anchor=south east] at (-0.86,0.86) {$|z|>0.6$};
+\end{tikzpicture}
+\end{document}

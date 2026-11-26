@@ -1,0 +1,31 @@
+预热用的回复：第一次编译要建字体缓存。
+<<<CARD
+@@ 这是一张电路图 \(u_C(0_-)=2\,\mathrm{V}\)。
+<<<FIG circuit
+\begin{circuitikz}[x=1cm, y=1cm]
+  \def\top{2.9}
+  \node[vcirc] (s1) at (0,0.75) {}; \vbarv{s1}
+  \node[vcirc] (s2) at (4.9,0.75) {}; \vbarv{s2}
+  \draw[inkwire] (s1.south) -- (0,0) -- (6.6,0);
+  \draw[inkwire] (s1.north) to[R, l_=$R_1$] (0,\top) -- (0.75,\top) to[L, l_=$L_1$] (1.85,\top) -- (3.3,\top) to[L, l_=$L_2$] (4.3,\top) -- (6.6,\top);
+  \draw[inkwire] (2.6,\top) to[C, l=$C$] (2.6,0);
+  \draw[inkwire] (s2.north) to[R, l_=$R_2$] (4.9,\top);
+  \draw[inkwire] (s2.south) -- (4.9,0);
+  \draw[inkred, line width=0.65pt, ->] (0.15,\top) -- (0.5,\top);
+  \node[numlbl, above=2.5pt] at (0.35,\top) {$i_{L1}(t)$};
+  \draw[inkred, line width=0.65pt, ->] (2.75,\top) -- (3.1,\top);
+  \node[numlbl, above=2.5pt] at (2.95,\top) {$i_{L2}(t)$};
+  \node[numlbl] at (-0.3,1.3) {$+$}; \node[numlbl] at (-0.3,0.15) {$-$};
+  \node[numlbl, left] at (-0.4,0.75) {$u_{s1}(t)$};
+  \node[numlbl] at (4.6,1.3) {$+$}; \node[numlbl] at (4.6,0.15) {$-$};
+  \node[numlbl, left] at (4.5,0.75) {$u_{s2}(t)$};
+  \node[numlbl] at (2.4,1.85) {$+$}; \node[numlbl] at (2.4,1.05) {$-$};
+  \node[numlbl, left] at (2.3,1.45) {$u_c(t)$};
+  \node[numlbl] at (6.6,2.55) {$+$}; \node[numlbl] at (6.6,0.35) {$-$};
+  \node[numlbl] at (6.6,1.45) {$u(t)$};
+  \tap{2.6,\top} \tap{4.9,\top} \tap{2.6,0} \tap{4.9,0}
+  \port{6.6,\top} \port{6.6,0}
+\end{circuitikz}
+FIG>>>
+@@ 第二步 \[H(s)=\dfrac{1}{s+1}\]
+CARD>>>

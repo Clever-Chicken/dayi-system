@@ -1,0 +1,38 @@
+\documentclass[border=2pt]{standalone}
+\input{tikz-preamble}
+% 样图 15（两电压源）。电路照这张：导线红色，元件黑色；电阻是细长矩形，电感是线圈。
+% 支持：电压源、电流源（vcirc 加 \vbarv、\vbarh、\ibarv、\ibarh）、受控电压源（cvsourceAM）、电阻（R）、电感（L）、电容（C）、单刀开关、互感（同名端 *、M 的弯箭头）、支路电流箭头、端电压正负号、T 形结点（\tap）、端口（\port）。
+\begin{document}
+% 电压源圆内一条与支路平行的直径，正负号写在圆外；电流源圆内一条与支路垂直的直径，方向箭头画在圆外导线上。
+% 支路电流是导线上的红箭头，名字写在箭头上方，above=2.5pt 让开箭头和黑点。元件值写在元件外侧，不压导线。
+% T 形结点打黑点，端口画空心小圆，写在全部导线之后。
+% 元件摆在支路中点，同段的支路电流箭头画在元件旁剩下的导线上，不为箭头挪元件；题图上紧挨着的两元件作一对，隔约 0.3 cm，一对居中。
+% 单刀开关（net 一行「S 公共端 触点1 触点2」，悬空的触点写 open，不画）：两个端子画 \port，刀闸红色，从公共端抬起约 30°，
+%   \draw[inkred, line width=0.65pt] (3.05,3.25) -- (3.58,3.55);  t=0 动作方向的弯箭头照源图，源图没画不画。
+% 互感（net 一行「M 线圈1 线圈2 {值}」）：两线圈各 to[L]，凸向照源图（反过来加 mirror），同名端照源图印黑色 $*$，不用黑点；
+%   M 的值写在两线圈之间上方，两支黑色弯箭头从值的两下角指到两线圈的上引线：\draw[axisink, line width=0.65pt, ->] (m.south west) to[bend right=40] (4.68,3.08);
+\begin{circuitikz}[x=1cm, y=1cm]
+  \def\top{2.9}
+  \node[vcirc] (s1) at (0,0.75) {}; \vbarv{s1}
+  \node[vcirc] (s2) at (4.9,0.75) {}; \vbarv{s2}
+  \draw[inkwire] (s1.south) -- (0,0) -- (6.6,0);
+  \draw[inkwire] (s1.north) to[R, l_=$R_1$] (0,\top) -- (0.75,\top) to[L, l_=$L_1$] (1.85,\top) -- (3.3,\top) to[L, l_=$L_2$] (4.3,\top) -- (6.6,\top);
+  \draw[inkwire] (2.6,\top) to[C, l=$C$] (2.6,0);
+  \draw[inkwire] (s2.north) to[R, l_=$R_2$] (4.9,\top);
+  \draw[inkwire] (s2.south) -- (4.9,0);
+  \draw[inkred, line width=0.65pt, ->] (0.15,\top) -- (0.5,\top);
+  \node[numlbl, above=2.5pt] at (0.35,\top) {$i_{L1}(t)$};
+  \draw[inkred, line width=0.65pt, ->] (2.75,\top) -- (3.1,\top);
+  \node[numlbl, above=2.5pt] at (2.95,\top) {$i_{L2}(t)$};
+  \node[numlbl] at (-0.3,1.3) {$+$}; \node[numlbl] at (-0.3,0.15) {$-$};
+  \node[numlbl, left] at (-0.4,0.75) {$u_{s1}(t)$};
+  \node[numlbl] at (4.6,1.3) {$+$}; \node[numlbl] at (4.6,0.15) {$-$};
+  \node[numlbl, left] at (4.5,0.75) {$u_{s2}(t)$};
+  \node[numlbl] at (2.4,1.85) {$+$}; \node[numlbl] at (2.4,1.05) {$-$};
+  \node[numlbl, left] at (2.3,1.45) {$u_c(t)$};
+  \node[numlbl] at (6.6,2.55) {$+$}; \node[numlbl] at (6.6,0.35) {$-$};
+  \node[numlbl] at (6.6,1.45) {$u(t)$};
+  \tap{2.6,\top} \tap{4.9,\top} \tap{2.6,0} \tap{4.9,0}
+  \port{6.6,\top} \port{6.6,0}
+\end{circuitikz}
+\end{document}
