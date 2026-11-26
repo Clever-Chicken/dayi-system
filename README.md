@@ -252,3 +252,22 @@ python3 -I pipeline/merge_mineru.py
    目前只做过离线测试，10 项全过，还没在真实 QQ 上试过。
 5. **看回归测试对照**：`回归测试/对照-mac-2611.md`、`对照-hermes-2611.md`。不满意就按上面的步骤回滚。
 6. **MinerU 云端额度**：最后那 17 张，云端返回了 HTTP 403。下次大批量解析之前，先确认两个 token 还有额度。
+7. **看群聊画图实测的图集**：`python3 -I 群聊/画图实测/serve.py`，在内置浏览器里开 `http://127.0.0.1:8771/群聊/画图实测/图集.html`（有学生照片，只在本机看）。说哪类图不行（标注挤得最多的是零极点、冲激谱、频谱、框图），agent 改 `群聊/render/写法说明.md` 再测一轮。
+8. **在台式机上建低权限账号 texjail**（要管理员权限，会话 4 部署前做）：群聊卡片的 TeX 编译和截图要在读不到 `C:\Users\Administrator` 的账号下跑，因为 TeX Live 2026 的 `openin_any` 已经不起作用（决策第 55 条）。步骤在 `群聊/render/windows/低权限账号.md`：
+   - 先在 Mac 上执行：
+
+     ```bash
+     ssh win 'Remove-Item -Recurse -Force $env:TEMP\qqrender -ErrorAction SilentlyContinue'
+     ```
+
+     ```bash
+     cd "/Users/shaohongji/Documents/Project/答疑系统/群聊" && scp -q -r render 'win:AppData/Local/Temp/qqrender'
+     ```
+
+   - 再在台式机「以管理员身份运行」的 PowerShell 里执行：
+
+     ```powershell
+     powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\qqrender\windows\setup_texjail.ps1 -Source $env:TEMP\qqrender
+     ```
+
+   - 最后应当打印「== 全过」，其中 hermes 目录「列目录被拒，打开 .env 被拒」，隔离自测对照组读到 0 条。脚本还没实跑过，哪一步报错就把输出给 agent 看。撤掉用同一个脚本加 `-Uninstall`。
