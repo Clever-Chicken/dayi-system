@@ -62,12 +62,18 @@ def tex_env(workdir: Path) -> dict[str, str]:
     return env
 
 
+# plot file、plot function 是 TikZ 路径里的关键字，不是控制序列，用宏拆开（\\def\\a{plot fi}\\a le{…}）就能绕过白名单的正则，
+# 所以在 TeX 里把读数据文件、调 gnuplot 的入口直接改成报错。
+NO_FILES = ("\\def\\pgfplotxyfile#1{\\errmessage{BOGE-NO-FILE}}\\def\\pgfplotxyzfile#1{\\errmessage{BOGE-NO-FILE}}"
+            "\\def\\pgfplotgnuplot{\\errmessage{BOGE-NO-FILE}}\n")
+
+
 def wrap(body: str) -> str:
     """standalone 文档：先查自定义名字原来没有定义，再把主体放进盒子量尺寸。"""
     clash = "".join(f"\\ifdefined\\{n}\\errmessage{{BOGE-NAME-CLASH {n}}}\\fi\n" for n in texfilter.must_be_undefined(body))
     return ("\\documentclass[border=2pt]{standalone}\n"
             f"\\newcommand{{\\bogefontdir}}{{{FONTDIR}}}\n\\newcommand{{\\bogekaiti}}{{{KAITI}}}\n"
-            "\\input{tikz-preamble}\n\\newsavebox\\bogefigbox\n\\begin{document}\n" + clash +
+            "\\input{tikz-preamble}\n" + NO_FILES + "\\newsavebox\\bogefigbox\n\\begin{document}\n" + clash +
             "\\sbox\\bogefigbox{%\n" + body.strip() + "\n}%\n"
             "\\typeout{BOGEFIG-SIZE:\\the\\wd\\bogefigbox:\\the\\ht\\bogefigbox:\\the\\dp\\bogefigbox}%\n"
             "\\usebox\\bogefigbox\n\\end{document}\n")

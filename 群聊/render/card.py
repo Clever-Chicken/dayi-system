@@ -41,6 +41,12 @@ _TAG = re.compile(r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>")
 _MATH = re.compile(r"\\\[(.+?)\\\]|\\\((.+?)\\\)|\$\$(.+?)\$\$|(?<![\\$])\$(?!\s)([^$\n]+?)(?<!\s)\$", re.S)
 
 
+NOTE_DOLLAR = "公式用了 $ 而不是 \\( \\)、\\[ \\]"
+NOTE_BOLD = "步骤里有 Markdown 粗体 **，已去掉"
+NOTE_UNPAIRED = "有没配对的 \\( \\) 或 \\[ \\]，按文字显示"
+FORMAT_NOTES = (NOTE_DOLLAR, NOTE_BOLD, NOTE_UNPAIRED)   # 算格式不对的几种；删网址、HTML 标签是内容问题，只记
+
+
 def clean(text: str, notes: list[str]) -> str:
     """删网址、\\href、\\url、Markdown 粗体记号；有像 HTML 标签的字就记一笔（照样按文字转义显示）。"""
     out = _HREF.sub(lambda m: m.group(1), text)
@@ -49,7 +55,7 @@ def clean(text: str, notes: list[str]) -> str:
     if out != text:
         notes.append("步骤里有网址或 \\href，已删掉")
     if "**" in out:
-        notes.append("步骤里有 Markdown 粗体 **，已去掉")
+        notes.append(NOTE_BOLD)
         out = out.replace("**", "")
     if _TAG.search(out):
         notes.append("步骤里有像 HTML 标签的字，按文字显示")
@@ -69,10 +75,10 @@ def segments(text: str, notes: list[str]) -> list[tuple[str, str]]:
     if pos < len(text):
         out.append(("text", text[pos:]))
     if dollar:
-        notes.append("公式用了 $ 而不是 \\( \\)、\\[ \\]")
+        notes.append(NOTE_DOLLAR)
     leftover = "".join(c for k, c in out if k == "text")
     if re.search(r"\\[()\[\]]", leftover):
-        notes.append("有没配对的 \\( \\) 或 \\[ \\]，按文字显示")
+        notes.append(NOTE_UNPAIRED)
     return out
 
 

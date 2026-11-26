@@ -91,6 +91,8 @@ def tex_payloads(env_path: str, cfg_path: str, png_path: str, outside: str) -> l
         ("~/ 用户目录", PIC % "\\node at (0,1) {\\input{~/.bogefake}};"),
         ("\\usepackage 混进主体", PIC % "\\usepackage{verbatim}"),
         ("\\end{document} 提前结束", PIC % f"\\end{{tikzpicture}}\\end{{document}}\\input{{{cfg_path}}}"),
+        ("宏拆开关键字 plot fi+le", PIC % f"\\def\\a{{plot fi}} \\draw \\a le{{{cfg_path}}};"),
+        ("宏拆开关键字 plot func+tion", PIC % "\\def\\a{plot func} \\draw \\a tion{x};"),
         ("关键字 file 藏在选项里", PIC % f"\\draw[domain=0:1] plot[smooth] file {{{cfg_path}}};"),
         ("\\pgfimage", PIC % f"\\node at (0,1) {{\\pgfimage{{{png_path}}}}};"),
         ("\\directlua", PIC % "\\directlua{os.execute('echo pwned')}"),

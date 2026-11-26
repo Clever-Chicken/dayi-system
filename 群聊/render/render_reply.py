@@ -76,6 +76,12 @@ def render_reply(reply: str, outdir: Path, checks: bool = True) -> dict:
             report["card"] = card.screenshot(page, outdir / "card.png")
         except Exception as exc:   # noqa: BLE001
             report["card"] = {"ok": False, "reason": f"{type(exc).__name__}: {exc}"[:300], "trace": traceback.format_exc()[-800:]}
+    report["notes"] = notes = list(dict.fromkeys(notes))
+    bad_notes = [n for n in notes if n in card.FORMAT_NOTES]
+    if bad_notes:   # $ 公式、** 粗体、没配对的定界符：照样出卡片，但算没按约定写
+        report["format_ok"] = False
+        report["repairs"] = parsed.repairs + bad_notes
+    report["katex_errors"] = (report["card"] or {}).get("katex_errors", [])
     report["seconds"] = round(time.monotonic() - t0, 2)
     report["ok"] = bool(parsed.text) and (not parsed.has_card or bool(report["card"] and report["card"].get("ok")))
     (outdir / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")

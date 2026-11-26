@@ -27,7 +27,8 @@ python3 群聊/render/render_reply.py 回复.txt --out 输出目录
 | 字段 | 意思 |
 |---|---|
 | `ok` | 文字拆出来了，且该有的卡片出成了 |
-| `format_ok` | 严格按约定写对（`repairs`、`errors` 都空才算） |
+| `format_ok` | 严格按约定写对：标记、模板名都对，步骤里没有 `$` 公式、`**`、没配对的 `\( \)`（这些也记进 `repairs`），`errors` 为空 |
+| `katex_errors` | 写坏的公式（KaTeX 解析错误），照样以红字显示，不算进 `format_ok` |
 | `repairs` | 解析时修过的地方（代码块包着、模板名写错、没写 `CARD>>>` 等），修过照样出卡片 |
 | `errors` | 修不了的（没有第 1 条文字、卡片里没步骤） |
 | `has_card`、`steps`、`text_chars` | 有没有卡片块、几步、第 1 条多少字 |
@@ -61,6 +62,7 @@ python3 群聊/render/render_reply.py 回复.txt --out 输出目录
 
 - **TeX Live 2026 的 `openin_any` 已经是空操作**（`texmf.cnf` 原文：as of 2026, openin_any no longer has any effect）。实测 `openin_any=p` 下 `\input`、`\openin`、`\filedump` 照样能读绝对路径的文件，Mac 和台式机都一样。所以：
   - 模型写的 TikZ 主体先过白名单 `texfilter.py`：只认列出的绘图命令、预导言的宏和常见公式命令；`\begin{…}` 的环境名也要在单里；`^^`、`plot file` 一律拒；主体里自定义的名字编译时再在 TeX 里查一遍原来没有定义。不过白名单就整张图不编。
+  - `plot file`、`plot function` 是路径关键字不是命令，能用宏拆开躲过正则，所以包装层另把 `\pgfplotxyfile`、`\pgfplotxyzfile`、`\pgfplotgnuplot` 改成直接报错。
   - 台式机上靠低权限账号 texjail 兜底：它读不到 `C:\Users\Administrator`（含 hermes 目录和 `.env`）。
 - 仍然照决定加着：`-no-shell-escape`、`shell_escape=f`、`openout_any=p`（这个还有效）、`openin_any=p`（无效，照设）、在新建的临时目录里编译。
 - 子进程的环境变量只从白名单拷（不带 gateway 进程里的 key；否则 kpathsea 会把 `$变量` 展开进报错信息）。
@@ -73,4 +75,4 @@ python3 群聊/render/render_reply.py 回复.txt --out 输出目录
 python3 群聊/render/selftest/run_selftest.py
 ```
 
-2026-11-27 的结果：Mac 和台式机（Administrator 下）都全过。31 条恶意 TeX（台式机多一条 UNC 路径）全部被白名单挡住；关掉白名单的对照组里，Mac 有 14 条、台式机有 12 条真的读到了假密钥（证明 openin_any 确实无效，也证明检测本身灵）；`$变量` 那条被环境变量白名单挡住，`\write18`、`\openout` 被 TeX 自己挡住。卡片 11 条恶意输入渲染后 DOM 里都没有链接、图片、脚本和事件属性。texjail 账号下的隔离自测要等账号建好（`windows/setup_texjail.ps1` 最后一步）。
+2026-11-27 的结果：Mac 和台式机（Administrator 下）都全过。33 条恶意 TeX（台式机多一条 UNC 路径）全部挡住：31 条被白名单拦下，「用宏把 plot file 关键字拆开」那 2 条能过白名单，被包装层里改成报错的 `\pgfplotxyfile`、`\pgfplotgnuplot` 拦下（这是审查时找到的口子，已补）；关掉白名单的对照组里，Mac 有 14 条、台式机有 12 条真的读到了假密钥（证明 openin_any 确实无效，也证明检测本身灵）；`$变量` 那条被环境变量白名单挡住，`\write18`、`\openout` 被 TeX 自己挡住。卡片 11 条恶意输入渲染后 DOM 里都没有链接、图片、脚本和事件属性。texjail 账号下的隔离自测要等账号建好（`windows/setup_texjail.ps1` 最后一步）。

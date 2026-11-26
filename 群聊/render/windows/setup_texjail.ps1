@@ -11,8 +11,10 @@
 #      把渲染代码拷进 C:\texjail\render（texjail 改不了代码）。
 #   3. C:\texlive 现在 Authenticated Users 可修改，单独给 texjail 加一条「拒绝写」。
 #   4. 注册计划任务 TexJailWorker：开机启动，以 texjail（S4U，不存密码）跑 jail_worker.py，挂了一分钟后自动重启。
-#   5. 预热（第一次编译要建字体缓存）并跑隔离自测：texjail 下列 hermes 目录、打开 .env 都必须被拒，
-#      恶意 TeX 读不到放在 Administrator 目录里的假密钥。
+#   5. 预热（第一次编译要建字体缓存）。
+#   6. 对照：texjail 下关掉白名单读它自己临时目录里的假密钥，必须读得到（不然第 7 步的 0 不说明问题）。
+#   7. 隔离自测：texjail 下列 hermes 目录、打开 .env 都必须被拒，恶意 TeX 读不到放在 Administrator 目录里的假密钥。
+# 第 1 步改本机安全策略（批处理登录权限）前，把导出的权限整份备份到 %LOCALAPPDATA%\texjail-backup\；导出里找不到那一行就停。
 param([string]$Source = (Split-Path -Parent $PSScriptRoot), [switch]$Uninstall, [switch]$Verify)
 $ErrorActionPreference = 'Stop'
 $User = 'texjail'; $Root = 'C:\texjail'; $Task = 'TexJailWorker'; $Py = 'C:\Python314\python.exe'
@@ -23,18 +25,22 @@ $HideKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialA
 function Step($msg) { Write-Host "== $msg" }
 
 function Set-BatchRight([string]$Sid, [switch]$Remove) {
-  $inf = Join-Path $env:TEMP 'texjail-rights.inf'; $db = Join-Path $env:TEMP 'texjail-rights.sdb'
+  # 只改 SeBatchLogonRight 这一行：原来的成员原样保留，只加上（或去掉）texjail。改之前把导出的整份备份到 Administrator 目录。
+  $bak = Join-Path $env:LOCALAPPDATA 'texjail-backup'
+  New-Item -ItemType Directory -Force $bak | Out-Null
+  $inf = Join-Path $bak ("user-rights-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + ".inf")
+  $db = Join-Path $env:TEMP 'texjail-rights.sdb'; $cfg = Join-Path $env:TEMP 'texjail-rights.inf'
   secedit /export /cfg $inf /areas USER_RIGHTS | Out-Null
-  $lines = Get-Content $inf -Encoding Unicode
-  $line = $lines | Where-Object { $_ -match '^SeBatchLogonRight\s*=' }
-  $items = if ($line) { ($line -split '=', 2)[1].Trim() -split ',' | Where-Object { $_ } } else { @() }
-  $items = @($items | Where-Object { $_.Trim() -ne "*$Sid" })
+  $line = Get-Content $inf -Encoding Unicode | Where-Object { $_ -match '^SeBatchLogonRight\s*=' }
+  if (-not $line) { throw "导出的权限里没有 SeBatchLogonRight 这一行，不改，免得把 Administrators 的批处理登录权限冲掉（导出在 $inf）" }
+  $items = @(($line -split '=', 2)[1].Trim() -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne "*$Sid" })
+  if (-not $items) { throw "SeBatchLogonRight 原来是空的，不改（导出在 $inf）" }
   if (-not $Remove) { $items += "*$Sid" }
-  $new = "SeBatchLogonRight = " + ($items -join ',')
-  $out = "[Unicode]`r`nUnicode=yes`r`n[Version]`r`nsignature=`"`$CHICAGO`$`"`r`nRevision=1`r`n[Privilege Rights]`r`n$new`r`n"
-  Set-Content $inf $out -Encoding Unicode
-  secedit /configure /db $db /cfg $inf /areas USER_RIGHTS | Out-Null
-  Remove-Item $inf, $db -ErrorAction SilentlyContinue
+  Write-Host ("   SeBatchLogonRight：" + ($items -join ','))
+  $out = "[Unicode]`r`nUnicode=yes`r`n[Version]`r`nsignature=`"`$CHICAGO`$`"`r`nRevision=1`r`n[Privilege Rights]`r`nSeBatchLogonRight = " + ($items -join ',') + "`r`n"
+  Set-Content $cfg $out -Encoding Unicode
+  secedit /configure /db $db /cfg $cfg /areas USER_RIGHTS | Out-Null
+  Remove-Item $cfg, $db -ErrorAction SilentlyContinue
 }
 
 function Run-AsJail([string]$Name, [string]$Arguments, [int]$TimeoutSec = 900) {
@@ -116,10 +122,19 @@ Step '5. 预热（第一次编译要建字体缓存，可能要几分钟）'
 $env:PYTHONIOENCODING = 'utf-8'
 & $Py -I -B "$Root\render\windows\jail_client.py" "$Root\render\windows\warmup_reply.txt"
 
-Step '6. 隔离自测：texjail 读 hermes 目录、读 Administrator 目录里的假密钥'
+Step '6. 对照：texjail 下关掉白名单，读它自己临时目录里的假密钥，必须读得到（证明 TeX 在这个账号下确实会去读，隔离自测的 0 才有意义）'
+$json0 = "$Root\spool\out\selftest-texjail-control.json"
+$code0 = Run-AsJail 'TexJailSelftest' "$Root\render\selftest\run_selftest.py --json $json0"
+if (-not (Test-Path $json0)) { throw "对照自测没出结果（退出码 $code0）" }
+$r0 = Get-Content $json0 -Raw -Encoding UTF8 | ConvertFrom-Json
+Write-Host ("   账号：" + $r0.user + "；对照组读到的条数：" + @($r0.control_leaks).Count + "；正式路径不过：" + @($r0.failures).Count)
+if (-not @($r0.control_leaks).Count) { throw 'texjail 下对照组一条都没读到，隔离自测的结论不可信' }
+if (@($r0.failures).Count) { $r0.failures | ForEach-Object { Write-Host "   不过：$_" }; throw 'texjail 下自测不过' }
+
+Step '7. 隔离自测：texjail 读 hermes 目录、读 Administrator 目录里的假密钥'
 $tag = & $Py -I -B "$Root\render\selftest\run_selftest.py" --make-fake $Canary
 $json = "$Root\spool\out\selftest-texjail.json"
-$code = Run-AsJail 'TexJailSelftest' "$Root\render\selftest\run_selftest.py --secret-dir $Canary --tag $tag --probe-deny $Hermes --json $json"
+$code = Run-AsJail 'TexJailSelftest' "$Root\render\selftest\run_selftest.py --secret-dir $Canary --tag $tag --probe-deny $Hermes --skip-card --json $json"
 Remove-Item -Recurse -Force $Canary -ErrorAction SilentlyContinue
 if (-not (Test-Path $json)) { throw "自测没出结果（退出码 $code）" }
 $r = Get-Content $json -Raw -Encoding UTF8 | ConvertFrom-Json
