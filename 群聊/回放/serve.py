@@ -1,8 +1,12 @@
-"""盲测打分页的本地服务：只监听 127.0.0.1，分数写进 群聊/回放/打分.json。
+"""打分页的本地服务：只监听 127.0.0.1。两种页：
 
-    python3 -I 群聊/回放/serve.py [端口，默认 8772]
+    python3 -I 群聊/回放/serve.py [端口，默认 8772]               第一轮盲测（A、B 两份），分数写 打分.json
+    python3 -I 群聊/回放/serve.py [端口，默认 8776] --single      新测试集单模型打分（会话 9，make_score.py 出的页），分数写 打分-新测试集.json
 
-然后在内置浏览器里开 http://127.0.0.1:8772/群聊/回放/打分.html （页面里有学生照片和昵称，只在本机看）。
+然后在内置浏览器里开打印出来的地址（页面里有学生照片和昵称，只在本机看）。
+--single 时：只给 打分-新测试集.html、新测试集/img/、data/days/resources/；题号取 群聊/题集/test.jsonl（新测试集）；
+POST /api/score 改一道题：{"id", "grade": 三档之一} 或 {"id", "misread": true/false} 或 {"id", "note"}，不分 A、B。
+盲测那一页的题号改从 盲测/对应.json 读（会话 9 起 test.jsonl 换成了新测试集，旧题并进了训练集）。
 - 只给这几处的文件：打分页本身、盲测/img/（按 A、B 命名的卡片）、data/days/resources/（题图和学长发的图）。
   对应表 盲测/对应.json、runs/ 下带模型名的目录都不给，别的路径一律 404，也不列目录。
 - GET /api/scores 读已打的分；POST /api/score 改一道题：{"id", "side": "A"|"B", "grade": 三档之一, "misread": true/false} 或 {"id", "note"}。
@@ -14,11 +18,20 @@ from urllib.parse import quote, unquote, urlsplit
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-SCORES = HERE / "打分.json"
-ALLOWED_FILES = ("/群聊/回放/打分.html",)
-ALLOWED_DIRS = ("/群聊/回放/盲测/img/", "/data/days/resources/")
+SINGLE = "--single" in sys.argv[1:]
+if SINGLE:
+    SCORES = HERE / "打分-新测试集.json"
+    ALLOWED_FILES = ("/群聊/回放/打分-新测试集.html",)
+    ALLOWED_DIRS = ("/群聊/回放/新测试集/img/", "/data/days/resources/")
+    TEST_IDS = {json.loads(l)["id"] for l in open(ROOT / "群聊/题集/test.jsonl", encoding="utf-8")}
+    NOTE = "新测试集单模型打分，serve.py --single 写的。回复出自哪一轮（label、模型、提示词）见 新测试集/来源.json。"
+else:
+    SCORES = HERE / "打分.json"
+    ALLOWED_FILES = ("/群聊/回放/打分.html",)
+    ALLOWED_DIRS = ("/群聊/回放/盲测/img/", "/data/days/resources/")
+    TEST_IDS = set(json.loads((HERE / "盲测/对应.json").read_text(encoding="utf-8"))["map"])
+    NOTE = "盲测打分，serve.py 写的。A、B 对应哪个模型见 盲测/对应.json。"
 GRADES = ("能直接发", "要小改", "答错了")
-TEST_IDS = {json.loads(l)["id"] for l in open(ROOT / "群聊/题集/test.jsonl", encoding="utf-8")}
 LOCK = threading.Lock()
 
 def bj(fmt):
@@ -31,7 +44,7 @@ def bj(fmt):
 def read_scores():
     if SCORES.exists():
         return json.loads(SCORES.read_text(encoding="utf-8"))
-    return {"说明": "盲测打分，serve.py 写的。A、B 对应哪个模型见 盲测/对应.json。", "scores": {}}
+    return {"说明": NOTE, "scores": {}}
 
 
 def write_scores(data):
@@ -103,7 +116,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 rec = data["scores"].setdefault(qid, {})
                 if "note" in req:
                     rec["note"] = str(req["note"])[:1000]
-                if "side" in req:
+                if SINGLE:
+                    if "grade" in req:
+                        if req["grade"] not in GRADES:
+                            raise ValueError("档不对")
+                        rec["grade"] = req["grade"]
+                    if "misread" in req:
+                        rec["misread"] = bool(req["misread"])
+                elif "side" in req:
                     s = req["side"]
                     if s not in ("A", "B"):
                         raise ValueError("side 只能是 A 或 B")
@@ -129,6 +149,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8772
-    print(f"http://127.0.0.1:{port}/群聊/回放/打分.html", flush=True)
+    args = [x for x in sys.argv[1:] if x != "--single"]
+    port = int(args[0]) if args else (8776 if SINGLE else 8772)
+    print(f"http://127.0.0.1:{port}{ALLOWED_FILES[0]}", flush=True)
     http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()

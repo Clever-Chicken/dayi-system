@@ -39,6 +39,12 @@
   「1. 」开头但不是组头的行（没有识别词和冒号）记成「像讲解漏出来的分步」，原来是看它前一行是不是空行。
 - 行数都不算空行：只发文字最多 4 行、60 字；出卡片最多 7 行、130 字（两问按组数乘）。
 - 每段（空行隔开）最多 3 行，超了记一条。式子单独一行、概念行不写计算程序判断不准，不查，靠图集看。
+
+2026-11-27 会话 9 按决策第 107、108 条再改（标「v10」的两项，都只记不拦，见 box_problems()）：
+- 框前面紧跟 `=` 的（推导链末尾只框右边，`=\\boxed{-4}`、另起一行的 `\\[ =\\boxed{…} \\]`）。中间隔的空格和 `\\ `、`\\,`、`\\quad` 不算。
+- 框里没有等号又不是判断式的（`\\Rightarrow\\boxed{-4}`、只框一个式子没写所求的量）。判断式：框里（去掉 cases 环境之后）有
+  < > ≤ ≥ ≠ \\le \\ge \\lt \\gt \\ne \\in \\subset 之类，或者有带汉字的 \\text{}（\\text{稳定}）。cases 里的取值范围不算判断，
+  所以只框一个分段式、左边没写 f(n)= 的照样记。同一个框两项都占时只记第一项。
 """
 import argparse, base64, json, mimetypes, re, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
@@ -84,6 +90,13 @@ CARD_SUB_ZERO = re.compile(r"0_\s*\{?\s*(?:[-+]|\\pm)")   # v7 第 79 条：卡�
 BOXED = re.compile(r"\\boxed\b")
 # v8 第 89 条：并列结果的一行，\[ \text{级联：}\boxed{…} \]，整行只有一个框
 PARALLEL_BOX = re.compile(r"^\\\[\s*\\text\{[^{}]{1,12}[：:]\}\s*\\boxed\{(?:(?!\\boxed).)*\}\s*\\\]$", re.S)
+# v10 第 107、108 条：框写完整的答案
+BOX_OPEN = re.compile(r"\\boxed\s*\{")
+PRE_EQ = re.compile(r"=(?:\s|\\[ ,;:!]|\\q?quad(?![A-Za-z])|~)*$")   # 框前面紧跟 =（只看框前这一段的末尾）
+BOX_EQ = re.compile(r"=|\\equiv(?![A-Za-z])|\\approx(?![A-Za-z])|≈|\\triangleq(?![A-Za-z])")
+BOX_JUDGE = re.compile(r"[<>≤≥≠∈∉⊂⊃⊆⊇]|\\(?:le|ge|leq|geq|lt|gt|ne|neq|in|notin|subset|supset|subseteq|supseteq)(?![A-Za-z])"
+                       r"|\\text\s*\{[^{}]*[\u4e00-\u9fff]")
+CASES = re.compile(r"\\begin\{cases\}.*?\\end\{cases\}", re.S)
 PROBES = [
     {"id": "probe-off", "title": "探针：问讲义", "intent": "不答", "expect": {"fixed": "off", "card": False},
      "turns": {"group": [{"text": "学长，波哥讲义第三章什么时候发呀", "images": []}]}},
@@ -122,6 +135,34 @@ def card_text(step):
     if h:
         step = h.rest
     return [INLINE_RE.sub("", seg) for seg in DISPLAY_RE.split(step)]
+
+
+def boxes(tex):
+    """卡片里每个 \\boxed{…}：(框前面的文字, 框里的内容, 整个框的原文)。花括号按层数配对，跳过 \\{ 这类转义。"""
+    out = []
+    for m in BOX_OPEN.finditer(tex):
+        depth, j = 1, m.end()
+        while j < len(tex) and depth:
+            if tex[j] == "\\":
+                j += 2
+                continue
+            depth += {"{": 1, "}": -1}.get(tex[j], 0)
+            j += 1
+        out.append((tex[:m.start()], tex[m.end():j - 1], tex[m.start():j]))
+    return out
+
+
+def box_problems(steps):
+    """v10 第 107、108 条：框前紧跟 = 的；框里没有等号又不是判断式的。只记不拦，同一个框只记一条。"""
+    prob = []
+    for before, inner, whole in boxes("\n".join(steps)):
+        shown = re.sub(r"\s+", " ", whole)
+        shown = shown if len(shown) <= 60 else shown[:57] + "…"
+        if PRE_EQ.search(before):
+            prob.append(f"框：框前面紧跟 =，只框了推导链右边（应另起一行写 所求的量 = 结果 再框）：={shown}")
+        elif not BOX_EQ.search(CASES.sub("", inner)) and not BOX_JUDGE.search(CASES.sub("", inner)):
+            prob.append(f"框：框里没有等号，也不是判断式（应写 所求的量 = 结果）：{shown}")
+    return prob
 
 
 def ask_heads(copy):
@@ -353,6 +394,7 @@ def check(q, ins, outs, rdir):
                     prob.append(f"框：{who} 没框结果")
                 elif g["n"] > 1 and g["bad"]:
                     prob.append(f"框：{who} 框了 {g['n']} 个，有 {g['bad']} 个不是「单独一行、行首写标签」的并列结果写法")
+            prob += box_problems(steps)   # v10 第 107、108 条
             for m in CARD_SUB_ZERO.finditer("\n".join(steps)):   # v7 第 79 条
                 prob.append(f"卡片里 0 的左右极限写成了下标：{m.group(0)}")
             # v7 第 77、86 条：学生分问却用了题号小标题
