@@ -2,8 +2,8 @@
 
 版式（2026-11-27 会话 6，决策第 64 条）：照波哥真题解析，每步是「一行短引导语 + 居中的公式」，不要步骤圆圈编号，
 栏宽 343 px（约 25 个字符的公式）。
-样式（2026-11-27 会话 7，决策第 70–72、75、77 条）：配色照波哥真题解析成品，正文和公式黑色，竖条和「补充讲解」标签红 #EE0000，
-分问小标题紫 #7030A0 加粗；标题行右边是黑色楷体「通信考研波哥」，没有水印；\\boxed 是 1 px 黑框。
+样式（2026-11-27 会话 7，决策第 70–72、75、77、84、85 条）：配色照波哥真题解析成品，正文和公式黑色，竖条、「补充讲解」标签和
+分问小标题都是红 #EE0000（小标题加粗）；标题行只有「补充讲解」标签，不写「通信考研波哥」，没有水印；\\boxed 是 1 px 黑框。
 小标题两种，认法在 reply_format.heading()：题号「(1) 」（要带空格）和学生的第几问「1. 识别词：」。
 
 安全：
@@ -94,7 +94,7 @@ def segments(text: str, notes: list[str]) -> list[tuple[str, str]]:
 
 
 def part_label(text: str, notes: list[str]) -> tuple[str, str]:
-    """步骤开头的小标题（reply_format.heading：题号「(1) 」或学生的第几问「1. 识别词：」）排成紫色加粗的一段 HTML；
+    """步骤开头的小标题（reply_format.heading：题号「(1) 」或学生的第几问「1. 识别词：」）排成红色加粗的一段 HTML；
     返回 (小标题的 HTML, 去掉小标题后的文字)，不是小标题时 HTML 是空串。识别词里的公式照正文的办法转义、交给 KaTeX。"""
     h = reply_format.heading(text)
     if h is None:
@@ -165,22 +165,19 @@ def _katex_css() -> str:
 
 
 STYLE = """
-:root{--ink:#000;--red:#EE0000;--purple:#7030A0;--line:#D9D9D9}
-@font-face{font-family:"BogeKai";src:local("KaiTi"),local("楷体"),local("Kaiti SC Regular"),local("STKaitiSC-Regular"),
-  local("STKaiti"),local("KaiTi_GB2312"),local("楷体_GB2312")}
+:root{--ink:#000;--red:#EE0000;--line:#D9D9D9}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:#fff}
 body{width:375px;color:var(--ink);font:15px/1.7 "PingFang SC","Microsoft YaHei","Source Han Sans SC","Noto Sans CJK SC",sans-serif}
 .card{position:relative;width:375px;background:#fff;overflow:hidden;padding:22px 16px 20px}
 .head{display:flex;align-items:center;justify-content:space-between;border-left:4px solid var(--red);padding-left:10px;line-height:1.4}
 .head .tag{display:inline-block;font-size:15px;line-height:1;color:#fff;background:var(--red);border-radius:4px;padding:5px 8px;font-weight:400}
-.head .brand{font-family:"BogeKai","Kaiti SC","STKaiti","KaiTi","楷体",serif;font-size:18px;line-height:1;color:#000;font-weight:400;letter-spacing:1px}
 .steps{list-style:none;margin:16px 0 0;padding:0}
 .steps li{display:block;margin:0 0 10px}
 .steps li > div{min-width:0;white-space:pre-line;overflow-wrap:anywhere}
 .steps li.part{margin-top:14px}
 .steps li.part:first-child{margin-top:0}
-.pn{font-weight:700;color:var(--purple);margin-right:6px}
+.pn{font-weight:700;color:var(--red);margin-right:6px}
 .pn.ask{margin-right:0}
 .katex-display{margin:4px 0 8px;overflow:hidden;text-align:center}
 .katex .fbox{border-width:1px!important;border-color:#000!important}
@@ -237,13 +234,7 @@ SCRIPT = """
     document.body.setAttribute('data-fit',JSON.stringify(out));
   }
   function done(){document.body.setAttribute('data-h',String(Math.ceil(document.querySelector('.card').getBoundingClientRect().height)));}
-  // 右上角「通信考研波哥」的楷体是本机字体（local()），加载不上会退回别的字体：结果写进 data-brand，报告里能看到
-  function brand(){
-    if(!(document.fonts&&document.fonts.load)){document.body.setAttribute('data-brand','unknown');return Promise.resolve();}
-    return document.fonts.load('18px "BogeKai"','通信考研波哥').then(function(f){document.body.setAttribute('data-brand',f.length?'loaded':'missing');},
-                                                         function(){document.body.setAttribute('data-brand','missing');});
-  }
-  if(document.fonts&&document.fonts.ready){brand().then(function(){return document.fonts.ready;}).then(function(){fit();done();});}else{fit();done();}
+  if(document.fonts&&document.fonts.ready){document.fonts.ready.then(function(){fit();done();});}else{fit();done();}
 })();
 """.replace("__MIN__", str(MIN_SCALE))
 
@@ -264,7 +255,7 @@ def build_html(parsed, fig_results: list[dict], notes: list[str]) -> str:
     return ("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
             f"<meta http-equiv=\"Content-Security-Policy\" content=\"{csp}\">"
             f"<style>{_katex_css()}</style><style>{STYLE}</style></head><body>"
-            "<div class=\"card\"><div class=\"head\"><span class=\"tag\">补充讲解</span><span class=\"brand\">通信考研波哥</span></div>"
+            "<div class=\"card\"><div class=\"head\"><span class=\"tag\">补充讲解</span></div>"
             + (f'<div class="lead">{lead}</div>' if lead else "")
             + f"<ol class=\"steps\">{''.join(items)}</ol></div>"
             f"<script nonce=\"{nonce}\">{katex_js}</script><script nonce=\"{nonce}\">{SCRIPT}</script></body></html>")
@@ -317,8 +308,6 @@ def screenshot(page: str, out_png: Path) -> dict:
         res["katex_errors"] = json.loads(html.unescape(e.group(1))) if e else []
         f = re.search(r'data-fit="([^"]*)"', dom)
         res["formula_fit"] = json.loads(html.unescape(f.group(1))) if f else []
-        b = re.search(r'data-brand="([a-z]+)"', dom)
-        res["brand_font"] = b.group(1) if b else "unknown"   # 右上角楷体：loaded / missing（退回了别的字体）
         height = min(int(m.group(1)), MAX_HEIGHT)
         res["height"] = height
         shot = work / "shot.png"

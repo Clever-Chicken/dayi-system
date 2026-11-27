@@ -15,7 +15,7 @@
 4. 正常输入：写法说明.md 里的例子都编得出；格式解析的几种写法认得对。
 5. 排版（会话 5 补修加的）：超宽公式缩小字号后放得下、缩到下限还超的记进 formula_fit；公式后的标点接进公式最后一段；
    行内 \\dfrac 按 \\tfrac 排。
-6. 会话 7 加的：配色和标题行的 DOM（没有「结论怎么来的」和水印、右上角楷体加载上了）；两种小标题（「(1) 」要带空格、「1. 识别词：」）；
+6. 会话 7 加的：配色和标题行的 DOM（小标题红色；标题行只有「补充讲解」，没有「结论怎么来的」、水印和「通信考研波哥」）；两种小标题（「(1) 」要带空格、「1. 识别词：」）；
    \\boxed 没有 KaTeX 错误、超宽时照样缩；unicode_fix 的各种写法；图的自动修（改 \\examaxis 的纯函数到处都跑，
    编译后重查要 pymupdf，没装就记「跳过」，不算不过）。
 退出码：全过 0，有不过的 1。
@@ -252,7 +252,7 @@ def run_layout() -> list[dict]:
     same = bool(inner(d1) and inner(d2)) and inner(d1).group(0) == inner(d2).group(0) == inner(d3).group(0)
     dd = _dom(["单独一行\\[\\dfrac{1}{2}\\]"])
     rows.append({"name": "行内 \\dfrac 按 \\tfrac 排、单独一行不变", "ok": same and re.search(r'data-tex="', dd) is None and "mfrac" in dd and "reset-size6 size3" not in dd})
-    # 会话 6：没有圆圈编号；会话 7：「(1) 」要带空格才是题号小标题，「1. 识别词：」是学生的第几问，两种都排成紫色加粗的 .pn；
+    # 会话 6：没有圆圈编号；会话 7：「(1) 」要带空格才是题号小标题，「1. 识别词：」是学生的第几问，两种都排成红色加粗的 .pn；
     # 「(5)说明」「（2）极点」不带空格、「(12)」「1. 先求…，再看：」都不是小标题，原样留在正文里
     dom = _dom(["(1) 方程两边取 z 变换\\[Y(z)=X(z)\\]", "则有\\[H(z)=1\\]", "（2） 极点为\\[z=0.5\\]", "(12) 不是编号",
                 "(5)说明是右边信号", "（3）极点不算", "1. H(z)：后一个等号不对", "1. 先求 X(z)，再看：", "2. \\(h(n)\\)：因果系统"])
@@ -269,25 +269,23 @@ def run_layout() -> list[dict]:
 
 
 def run_style() -> list[dict]:
-    """会话 7（决策第 70–72 条）：配色、标题行、\\boxed。"""
+    """会话 7（决策第 70–72、84、85 条）：配色、标题行、\\boxed。"""
     rows = []
     st = card.STYLE
-    colors = all(c in st for c in ("--ink:#000", "--red:#EE0000", "--purple:#7030A0")) and "#3F3E5A" not in st and "#8093B4" not in st
+    colors = all(c in st for c in ("--ink:#000", "--red:#EE0000")) and not any(c in st for c in ("#3F3E5A", "#8093B4", "#7030A0", "purple"))
     fig = re.search(r"\.fig\{[^}]*\}", st)
-    rows.append({"name": "配色：正文黑、红竖条和标签、紫小标题、图框白底浅灰边", "ok": colors and bool(fig) and "background:#fff" in fig.group(0)
+    rows.append({"name": "配色：正文黑，竖条、标签、小标题红，图框白底浅灰边", "ok": colors and bool(fig) and "background:#fff" in fig.group(0)
                  and "border:1px solid var(--line)" in fig.group(0) and "border-left:4px solid var(--red)" in st
-                 and "background:var(--red)" in st and re.search(r"\.pn\{[^}]*font-weight:700;color:var\(--purple\)", st) is not None
+                 and "background:var(--red)" in st and re.search(r"\.pn\{[^}]*font-weight:700;color:var\(--red\)", st) is not None
                  and "font-size:15px" in re.search(r"\.head \.tag\{[^}]*\}", st).group(0)
                  and "font:15px/1.7" in st})
     dom = _dom(["(1) 先看\\[\\boxed{H(z)=\\frac{z}{z^2-5z+6}}\\]", "行内 \\(\\boxed{x=1}\\) 也行",
                 "超宽的\\[\\boxed{y(t)=" + "+".join(f"{k}x_{k}(t-{k})" for k in range(1, 5)) + "}\\]"])
     body = dom[dom.find("<body"):]
     head = re.search(r'<div class="head">(.*?)</div>', body, re.S)
-    brand = re.search(r'data-brand="([a-z]+)"', body)
-    rows.append({"name": "标题行：补充讲解标签 + 右上角楷体通信考研波哥，没有「结论怎么来的」和水印",
-                 "ok": bool(head) and head.group(1) == '<span class="tag">补充讲解</span><span class="brand">通信考研波哥</span>'
-                 and "结论怎么来的" not in body and 'class="wm"' not in body and bool(brand) and brand.group(1) == "loaded",
-                 "brand_font": brand.group(1) if brand else None})
+    rows.append({"name": "标题行：只有补充讲解标签，没有「结论怎么来的」、水印和「通信考研波哥」",
+                 "ok": bool(head) and head.group(1) == '<span class="tag">补充讲解</span>'
+                 and "结论怎么来的" not in body and 'class="wm"' not in body and "通信考研波哥" not in body})
     errs = re.search(r'data-errors="([^"]*)"', body)
     errs = json.loads(html.unescape(errs.group(1))) if errs else ["没读到 data-errors"]
     fit = _fit(dom)
@@ -511,8 +509,7 @@ def main() -> int:
     print(f"格式解析 {len(result['format'])} 条，不过 {sum(not r['ok'] for r in result['format'])} 条")
     print(f"写法说明例子 {len(result['examples'])} 个，编不出 {sum(not r['ok'] for r in result['examples'])} 个")
     print(f"排版 {len(result['layout'])} 条，不过 {sum(not r['ok'] for r in result['layout'])} 条")
-    print(f"样式 {len(result['style'])} 条，不过 {sum(not r['ok'] for r in result['style'])} 条"
-          + "".join(f"（右上角楷体：{r['brand_font']}）" for r in result["style"] if "brand_font" in r))
+    print(f"样式 {len(result['style'])} 条，不过 {sum(not r['ok'] for r in result['style'])} 条")
     print(f"Unicode 兜底 {len(result['unicode'])} 条，不过 {sum(not r['ok'] for r in result['unicode'])} 条")
     print(f"图自动修 {len(result['figfix'])} 条，不过 {sum(not r['ok'] for r in result['figfix'])} 条，"
           f"跳过 {sum(bool(r.get('skipped')) for r in result['figfix'])} 条")
