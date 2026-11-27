@@ -10,7 +10,7 @@
 """
 import http.server, json, os, sys, threading, time
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -70,6 +70,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return super().send_head()
 
     def do_GET(self):
+        if urlsplit(self.path).path == "/":
+            # 预览按钮和直接敲端口打开的是根地址，跳到打分页
+            if self.local_only():
+                self.send_response(302)
+                self.send_header("Location", quote(ALLOWED_FILES[0]))
+                self.end_headers()
+            return
         if urlsplit(self.path).path == "/api/scores":
             if self.local_only():
                 with LOCK:
