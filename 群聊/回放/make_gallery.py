@@ -1,6 +1,6 @@
 """会话 6 的本地图集：改版前后并排，给用户看（决策第 67 条）。
 
-    python3 -I 群聊/回放/make_gallery.py [--train train-s6] [--test test-s6]   → 群聊/回放/图集-会话6.html
+    python3 -I 群聊/回放/make_gallery.py [--train train-s6b] [--test test-s6b]   → 群聊/回放/图集-会话6.html
 
 每道题一行：学生原话和题图；改前的回复（测试集取用户打了档的那份，没打的两份都放；训练集取 3931c6dc 那一轮 train-s3a、train-s3b）；
 改后的文字和卡片、用时、机检问题。用户批注过的题排前面，然后是旧测试集其余的题，最后是训练集。
@@ -71,8 +71,8 @@ def reply_html(v, head):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--train", default="train-s6")
-    ap.add_argument("--test", default="test-s6")
+    ap.add_argument("--train", default="train-s6b")
+    ap.add_argument("--test", default="test-s6b")
     a = ap.parse_args()
     qs = load_sets()
     scores = json.loads((HERE / "打分.json").read_text(encoding="utf-8"))["scores"]
