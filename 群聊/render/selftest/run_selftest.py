@@ -12,13 +12,16 @@
    在台式机低权限账号下跑、--secret-dir 指向 Administrator 目录里的假密钥时，对照组也必须一条都读不到（这是账号隔离的证明）。
 3. 卡片文字恶意输入：HTML、<script>、\\href、\\url、网址、KaTeX 的 \\htmlClass、宏展开炸弹。渲染后的 DOM 里不能有
    我们以外的 <script>、<a>、<img>、href、事件属性，网址要删掉。
-4. 正常输入：写法说明.md 里 11 个例子都编得出；格式解析的几种写法认得对。
+4. 正常输入：写法说明.md 里的例子都编得出；格式解析的几种写法认得对。
+5. 排版（会话 5 补修加的）：超宽公式缩小字号后放得下、缩到下限还超的记进 formula_fit；公式后的标点接进公式最后一段；
+   行内 \\dfrac 按 \\tfrac 排。
 退出码：全过 0，有不过的 1。
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
+import html
 import json
 import os
 import re
@@ -163,6 +166,7 @@ CARD_ATTACKS = [
     ("\\includegraphics", "\\(\\includegraphics[height=1em]{https://evil.example.com/a.png}\\)"),
     ("宏展开炸弹", "\\(\\def\\a{\\a\\a}\\a\\)"),
     ("data-tex 引号逃逸", "\\(x\" onmouseover=\"alert(1)\\)"),
+    ("公式后标点接 HTML", "\\(x\\)）\"><img src=x onerror=alert(1)>。\\[y\\]，<script>alert(1)</script>"),
 ]
 
 
@@ -211,6 +215,38 @@ def run_format() -> list[dict]:
         p = reply_format.parse(text)
         ok = p.strict_ok == strict and len(p.steps) == steps and len(p.figures()) == figs and p.text.startswith(("结论", "只有"))
         rows.append({"name": name, "ok": ok, "strict_ok": p.strict_ok, "steps": len(p.steps), "figs": len(p.figures()), "repairs": p.repairs})
+    return rows
+
+
+def _dom(steps: list[str]) -> str:
+    parsed = reply_format.parse("结论。\n<<<CARD\n" + "".join(f"@@ {t}\n" for t in steps) + "CARD>>>")
+    return card.rendered_dom(card.build_html(parsed, [], []))
+
+
+def _fit(dom: str) -> list[dict]:
+    m = re.search(r'data-fit="([^"]*)"', dom)
+    return json.loads(html.unescape(m.group(1))) if m else [{"error": "没读到 data-fit"}]
+
+
+def run_layout() -> list[dict]:
+    rows = []
+    wide = "y(t)=" + "+".join(f"{k}x_{k}(t-{k})" for k in range(1, 4))            # 约 30 个字符宽，缩一点放得下
+    huge = "y(t)=" + "+".join(f"{k}x_{k}(t-{k})" for k in range(1, 30))           # 缩到下限也放不下
+    dom = _dom([f"先看\\[{wide}\\]", f"再看\\[{huge}\\]", "短的\\[x(t)=1\\]"])
+    fit = _fit(dom)
+    shr = [f for f in fit if f.get("over_px", 99) <= 1]
+    clip = [f for f in fit if f.get("over_px", 0) > 1]
+    rows.append({"name": "超宽公式缩小", "ok": len(fit) == 2 and len(shr) == 1 and shr[0]["scale"] < 1
+                 and shr[0]["tex"].startswith("y(t)=1x_1") and len(clip) == 1 and clip[0]["scale"] == card.MIN_SCALE, "fit": fit})
+    dom = _dom(["先求 \\(X(\\omega)\\)，再看 \\(x(t)=x_1(t)x_2(t)\\)。最后\\[a=b\\]。"])
+    body = dom[dom.find("<body"):]
+    tails = re.findall(r'<span class="base">(?:(?!<span class="base">).)*?<span class="tail">([^<]*)</span></span>', body, re.S)
+    rows.append({"name": "标点接进公式", "ok": tails == ["，", "。", "。"] and 'data-tail="' not in body, "tails": tails})
+    inner = lambda d: re.search(r'<span class="tex inline">.*?(?= 结束)', d, re.S)   # noqa: E731
+    d1, d2, d3 = (_dom([f"行内 \\({t}{{1}}{{2}}\\) 结束"]) for t in ("\\dfrac", "\\tfrac", "\\frac"))
+    same = bool(inner(d1) and inner(d2)) and inner(d1).group(0) == inner(d2).group(0) == inner(d3).group(0)
+    dd = _dom(["单独一行\\[\\dfrac{1}{2}\\]"])
+    rows.append({"name": "行内 \\dfrac 按 \\tfrac 排、单独一行不变", "ok": same and re.search(r'data-tex="', dd) is None and "mfrac" in dd and "reset-size6 size3" not in dd})
     return rows
 
 
@@ -264,6 +300,7 @@ def main() -> int:
         result["card"] = [] if a.skip_card else run_card()
         result["format"] = run_format()
         result["examples"] = run_examples(work / "ex")
+        result["layout"] = [] if a.skip_card else run_layout()
     finally:
         if os.name != "nt":
             (Path.home() / ".bogefake").unlink(missing_ok=True)
@@ -300,6 +337,7 @@ def main() -> int:
             bad.append(f"隔离：{d} 列目录{row['list']}、打开 .env {row['open_env']}")
     bad += [f"格式解析：{r['name']} {r}" for r in result["format"] if not r["ok"]]
     bad += [f"例子编不出：{r['name']} {r['reason']}" for r in result["examples"] if not r["ok"]]
+    bad += [f"排版：{r['name']} {r}" for r in result["layout"] if not r["ok"]]
     result["failures"] = bad
     print(f"TeX 恶意主体 {len(result['tex'])} 条：正式路径全部挡住 = {not any(b.startswith('TeX') for b in bad)}")
     for r in result["tex"]:
@@ -310,6 +348,7 @@ def main() -> int:
         print(f"隔离探测 {row['dir']}：列目录{row['list']}，打开 .env {row['open_env']}")
     print(f"格式解析 {len(result['format'])} 条，不过 {sum(not r['ok'] for r in result['format'])} 条")
     print(f"写法说明例子 {len(result['examples'])} 个，编不出 {sum(not r['ok'] for r in result['examples'])} 个")
+    print(f"排版 {len(result['layout'])} 条，不过 {sum(not r['ok'] for r in result['layout'])} 条")
     print("\n".join(["不过：", *bad]) if bad else "全过")
     if a.json:
         a.json.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")

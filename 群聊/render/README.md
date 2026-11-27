@@ -29,16 +29,26 @@ python3 群聊/render/render_reply.py 回复.txt --out 输出目录
 | `ok` | 文字拆出来了，且该有的卡片出成了 |
 | `format_ok` | 严格按约定写对：标记、模板名都对，步骤里没有 `$` 公式、`**`、没配对的 `\( \)`（这些也记进 `repairs`），`errors` 为空 |
 | `katex_errors` | 写坏的公式（KaTeX 解析错误），照样以红字显示，不算进 `format_ok` |
+| `formulas_shrunk` | 比栏宽（307 px）、缩小字号后放下了的公式：`display`（是不是单独一行）、`scale`（缩到原字号的几倍）、`over_px`（0）、`tex`（原式前 80 字） |
+| `formulas_clipped` | 缩到下限（原字号的 0.65 倍）还超宽、截图里右边仍被裁掉的公式，字段同上，`over_px` 是还超出的像素。不算进 `ok`、`format_ok`，要看的人自己查 |
 | `repairs` | 解析时修过的地方（代码块包着、模板名写错、没写 `CARD>>>` 等），修过照样出卡片 |
 | `errors` | 修不了的（没有第 1 条文字、卡片里没步骤） |
 | `has_card`、`steps`、`text_chars` | 有没有卡片块、几步、第 1 条多少字 |
 | `figures[]` | 每张图：`template`、`ok`、`stage`（失败在哪一步：filter 白名单 / xelatex / size / pdftocairo）、`reason`（白名单理由或 log 里第一处 `!` 错误）、`cm`（宽、高）、`seconds`、`checks` |
 | `figures[].checks` | 两个检查（`figure_geometry.py`、`check_overlap.py`），只记不拦：`ran`、`problems`（「不合」「警告」开头的行和压线、字近）；没装 pymupdf 时 `ran: false`（台式机就是这样） |
-| `card` | `ok`、`height`（CSS px）、`px`（PNG 宽高）、`katex_errors`（写坏的公式，照样以红字显示）、`seconds`、`reason` |
+| `card` | `ok`、`height`（CSS px）、`px`（PNG 宽高）、`katex_errors`（写坏的公式，照样以红字显示）、`formula_fit`（缩过字号的公式，上面两项就是从它分出来的）、`seconds`、`reason` |
 | `notes` | 卡片文字里删掉的网址、去掉的 `**`、按文字显示的 HTML 标签、用了 `$` 的公式 |
 | `seconds` | 渲染总用时 |
 
 编译失败的图跳过，卡片照出（第 48、49 条）。
+
+## 卡片排版的三处处理（2026-11-27 会话 5 补修）
+
+会话 3 回放时发现的，都在 `card.py` 的页面脚本里做，不改模型写的字：
+
+- **超宽公式缩字号**：卡片栏宽 307 px，`.katex-display` 是 `overflow:hidden`，原来比栏宽的公式右边直接被裁掉、报告还报正常（训练集第一轮 11 张卡片有 5 张）。现在字体加载完后逐个量（`.katex-html` 的 scrollWidth 和 clientWidth、右边界和栏的右边界，量法同 `群聊/回放/check_clip.py`），超了就把这个公式的字号缩到放得下，最多缩到 0.65 倍（`card.MIN_SCALE`）；还放不下的记进 `formulas_clipped`。行内公式也量。
+- **标点不落行首**：公式是 inline-block，浏览器在它前后总能断行（CSS Text 3 为了兼容这么规定，标点禁则管不到），所以公式后紧跟的「，。、；：！？）」等会单独折到下一行行首。现在把紧跟的这几个标点挪进公式最后一段的末尾，跟公式一起换行。标点仍然转义，用 `textContent` 放进去。
+- **行内 `\dfrac` 按 `\tfrac` 排**：行内的大号分式把行距撑开。KaTeX 渲染行内公式时把 `\dfrac` 定义成 `\tfrac`；单独一行的 `\[ \]` 照原样。写法说明里也改了口径（行内写 `\tfrac` 或 a/b）。
 
 ## 文件
 
@@ -75,4 +85,6 @@ python3 群聊/render/render_reply.py 回复.txt --out 输出目录
 python3 群聊/render/selftest/run_selftest.py
 ```
 
-2026-11-27 的结果：Mac 和台式机（Administrator 下）都全过。33 条恶意 TeX（台式机多一条 UNC 路径）全部挡住：31 条被白名单拦下，「用宏把 plot file 关键字拆开」那 2 条能过白名单，被包装层里改成报错的 `\pgfplotxyfile`、`\pgfplotgnuplot` 拦下（这是审查时找到的口子，已补）；关掉白名单的对照组里，Mac 有 14 条、台式机有 12 条真的读到了假密钥（证明 openin_any 确实无效，也证明检测本身灵）；`$变量` 那条被环境变量白名单挡住，`\write18`、`\openout` 被 TeX 自己挡住。卡片 11 条恶意输入渲染后 DOM 里都没有链接、图片、脚本和事件属性。texjail 账号下的隔离自测要等账号建好（`windows/setup_texjail.ps1` 最后一步）。
+2026-11-27 的结果：Mac 和台式机（Administrator 下）都全过。33 条恶意 TeX（台式机多一条 UNC 路径）全部挡住：31 条被白名单拦下，「用宏把 plot file 关键字拆开」那 2 条能过白名单，被包装层里改成报错的 `\pgfplotxyfile`、`\pgfplotgnuplot` 拦下（这是审查时找到的口子，已补）；关掉白名单的对照组里，Mac 有 14 条、台式机有 12 条真的读到了假密钥（证明 openin_any 确实无效，也证明检测本身灵）；`$变量` 那条被环境变量白名单挡住，`\write18`、`\openout` 被 TeX 自己挡住。卡片 11 条恶意输入渲染后 DOM 里都没有链接、图片、脚本和事件属性。
+
+2026-11-27 会话 5 改了卡片排版后在 Mac 上重跑：全过。卡片恶意输入加了一条「公式后标点接 HTML」，共 12 条；另加「排版」3 条（超宽公式缩小、缩到下限的记进报告；标点接进公式；行内 `\dfrac` 按 `\tfrac` 排、单独一行不变）；写法说明的例子多了一个双链流图，12 个都编得出。TeX 和模板没动；台式机在 Administrator 下、只在 `%TEMP%` 的临时目录里也重跑了一遍，全过（TeX 34 条含 UNC 路径），跑完删了临时目录。前后对照和回归数字见 `补修/README.md`。texjail 账号下的隔离自测要等账号建好（`windows/setup_texjail.ps1` 最后一步）。

@@ -39,6 +39,8 @@ _HREF = re.compile(r"\\href\s*\{[^{}]*\}\s*\{([^{}]*)\}")
 _URLCMD = re.compile(r"\\url\s*\{[^{}]*\}")
 _TAG = re.compile(r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>")
 _MATH = re.compile(r"\\\[(.+?)\\\]|\\\((.+?)\\\)|\$\$(.+?)\$\$|(?<![\\$])\$(?!\s)([^$\n]+?)(?<!\s)\$", re.S)
+_TAIL = re.compile(r"[，。、；：！？）》」』】,.;:!?)\]]+")   # 不该出现在行首的标点
+MIN_SCALE = 0.65          # 超宽公式最多缩到原字号的这么多；再放不下就记进报告（formulas_clipped）
 
 
 NOTE_DOLLAR = "公式用了 $ 而不是 \\( \\)、\\[ \\]"
@@ -83,7 +85,19 @@ def segments(text: str, notes: list[str]) -> list[tuple[str, str]]:
 
 
 def _step_html(text: str, notes: list[str]) -> str:
-    parts = segments(clean(text, notes), notes)
+    parts = [list(p) for p in segments(clean(text, notes), notes)]
+    # 紧跟在公式后面的标点（「，」「。」「、」……）挪进公式里，渲染后接在公式最后一段的末尾，免得它单独折到下一行行首。
+    # 公式是 inline-block，浏览器在它前后总能断行（CSS Text 3 为了兼容这么规定），标点禁则管不到，所以只能这样粘。
+    tails: dict[int, str] = {}
+    for i, (kind, content) in enumerate(parts):
+        if kind != "text" and i + 1 < len(parts) and parts[i + 1][0] == "text":
+            nxt = parts[i + 1][1]
+            if kind == "display":
+                nxt = nxt.lstrip("\n ")
+            m = _TAIL.match(nxt)
+            if m:
+                tails[i] = m.group(0)
+                parts[i + 1][1] = nxt[m.end():]
     buf = []
     for i, (kind, content) in enumerate(parts):
         if kind == "text":
@@ -94,7 +108,8 @@ def _step_html(text: str, notes: list[str]) -> str:
             buf.append(html.escape(content))
         else:
             tag = "div" if kind == "display" else "span"
-            buf.append(f'<{tag} class="tex {kind}" data-tex="{html.escape(content, quote=True)}"></{tag}>')
+            tail = f' data-tail="{html.escape(tails[i], quote=True)}"' if i in tails else ""
+            buf.append(f'<{tag} class="tex {kind}" data-tex="{html.escape(content, quote=True)}"{tail}></{tag}>')
     return "".join(buf)
 
 
@@ -149,6 +164,7 @@ body{width:375px;color:var(--ink);font:15px/1.75 "PingFang SC","Microsoft YaHei"
   display:flex;align-items:center;justify-content:center;margin-top:3px}
 .katex-display{margin:6px 0;overflow:hidden}
 .tex.display{white-space:normal}
+.tex .tail{font:normal 15px/1 "PingFang SC","Microsoft YaHei","Source Han Sans SC","Noto Sans CJK SC",sans-serif}
 .lead{margin-top:14px}
 .fig{margin:6px 0 4px;background:#F8F7FB;border:1px solid var(--cloud);border-radius:8px;padding:8px;
   white-space:normal;text-align:center}
@@ -157,23 +173,52 @@ body{width:375px;color:var(--ink);font:15px/1.75 "PingFang SC","Microsoft YaHei"
 
 SCRIPT = """
 (function(){
-  var errs=[];
+  var errs=[], srcs=[];
   var els=document.querySelectorAll('.tex');
   for(var i=0;i<els.length;i++){
     var el=els[i], tex=el.getAttribute('data-tex'), disp=el.classList.contains('display');
-    var opt={displayMode:disp,throwOnError:true,trust:false,strict:'ignore',maxSize:20,maxExpand:1000,output:'html'};
+    // 行内的 \\dfrac 会把行距撑开，按 \\tfrac 排；单独一行的照原样
+    var opt={displayMode:disp,throwOnError:true,trust:false,strict:'ignore',maxSize:20,maxExpand:1000,output:'html',
+             macros:disp?{}:{'\\\\dfrac':'\\\\tfrac'}};
     try{katex.render(tex,el,opt);}catch(e){
       errs.push(String(e&&e.message||e).slice(0,160));
       opt.throwOnError=false;
       try{katex.render(tex,el,opt);}catch(e2){el.textContent=tex;}
     }
     el.removeAttribute('data-tex');
+    srcs.push(tex);
+    var tail=el.getAttribute('data-tail');
+    if(tail){   // 公式后紧跟的标点接进公式最后一段（.base 不断行），不让它单独落到行首
+      el.removeAttribute('data-tail');
+      var t=document.createElement('span'); t.className='tail'; t.textContent=tail;
+      var bases=el.querySelectorAll('.katex-html > .base');
+      (bases.length?bases[bases.length-1]:el).appendChild(t);
+    }
   }
   document.body.setAttribute('data-errors',JSON.stringify(errs));
+  // 公式比栏宽：.katex-display 是 overflow:hidden，不缩右边就被裁掉。按 .katex-html 的 scrollWidth 和 clientWidth、
+  // 右边界和栏的右边界量（同 群聊/回放/check_clip.py），超了就缩这个公式的字号，最多缩到 MIN_SCALE（Python 那边的常量）；还放不下的记 over_px。
+  function fit(){
+    var out=[];
+    for(var i=0;i<els.length;i++){
+      var el=els[i], k=el.querySelector('.katex-html');
+      if(!k) continue;
+      var box=el.closest('li > div')||document.querySelector('.card');
+      var over=function(){var r=k.getBoundingClientRect(),b=box.getBoundingClientRect();
+                          return Math.max(k.scrollWidth-k.clientWidth,r.right-b.right);};
+      var o=over();
+      if(o<=1) continue;
+      var s=1, disp=el.classList.contains('display');
+      if(k.scrollWidth>0&&k.clientWidth>0){s=Math.max(__MIN__,Math.floor(k.clientWidth/k.scrollWidth*100)/100);el.style.fontSize=s+'em';o=over();}
+      while(o>1&&s>__MIN__){s=Math.max(__MIN__,Math.round((s-0.03)*100)/100);el.style.fontSize=s+'em';o=over();}
+      out.push({display:disp,scale:s,over_px:Math.max(0,Math.round(o)),tex:String(srcs[i]).slice(0,80)});
+    }
+    document.body.setAttribute('data-fit',JSON.stringify(out));
+  }
   function done(){document.body.setAttribute('data-h',String(Math.ceil(document.querySelector('.card').getBoundingClientRect().height)));}
-  if(document.fonts&&document.fonts.ready){document.fonts.ready.then(done);}else{done();}
+  if(document.fonts&&document.fonts.ready){document.fonts.ready.then(function(){fit();done();});}else{fit();done();}
 })();
-"""
+""".replace("__MIN__", str(MIN_SCALE))
 
 
 def build_html(parsed, fig_results: list[dict], notes: list[str]) -> str:
@@ -225,7 +270,9 @@ def rendered_dom(page: str) -> str:
 
 
 def screenshot(page: str, out_png: Path) -> dict:
-    """两趟：第一趟 --dump-dom 读卡片高和公式错误，第二趟按这个高截图。返回 {ok, height, katex_errors, seconds, reason}。"""
+    """两趟：第一趟 --dump-dom 读卡片高、公式错误和超宽公式缩了多少，第二趟按这个高截图（页面脚本照样再缩一遍，结果一样）。
+    返回 {ok, height, katex_errors, formula_fit, seconds, reason}。formula_fit：比栏宽、缩过字号的公式，
+    每个 {display, scale, over_px, tex}，over_px > 1 的是缩到 MIN_SCALE 还放不下、截图里右边仍被裁掉的。"""
     t0 = time.monotonic()
     work = Path(tempfile.mkdtemp(prefix="bogecard-"))
     res: dict = {"ok": False}
@@ -239,6 +286,8 @@ def screenshot(page: str, out_png: Path) -> dict:
             return res
         e = re.search(r'data-errors="([^"]*)"', dom)
         res["katex_errors"] = json.loads(html.unescape(e.group(1))) if e else []
+        f = re.search(r'data-fit="([^"]*)"', dom)
+        res["formula_fit"] = json.loads(html.unescape(f.group(1))) if f else []
         height = min(int(m.group(1)), MAX_HEIGHT)
         res["height"] = height
         shot = work / "shot.png"
