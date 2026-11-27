@@ -3,8 +3,11 @@
     python3 -I 群聊/回放/summarize.py [--date 2026-11-27]   → 群聊/回放/结果-<北京时间日期>.md
 
 读 打分.json（serve.py 写的）、盲测/对应.json（make_blind.py 写的）、runs/<label>/*/meta.json（replay.py 写的）。
-没打完也能跑：只算 A、B 都打了档的题，没打的列出来。
 通过标准（决策第 53 条）：每 20 条答错不超过 1 条（答错率 ≤ 5%），能直接发的至少 70%。
+
+口径（2026-11-27 会话 6 改）：用户一般只给两份里较好的那份打档，所以主口径是「选中的回复」：每道题打了档的那份（两份都打了就都算）
+各算一份，看答错率和能直接发的比例；一份都没打的题列出来，不补。按模型分开的数只是「这个模型的回复被选中、打了几档」，
+不是两个模型在同一批题上的对比。两份都打了档的题另列。
 """
 import argparse, json, statistics, time
 from datetime import datetime, timedelta, timezone
@@ -46,18 +49,22 @@ def main():
     name = {lab: runs[lab]["model"] for lab in labels}
     metas = {lab: {qid: json.loads((HERE / "runs" / lab / qid / "meta.json").read_text(encoding="utf-8")) for qid in qs} for lab in labels}
 
-    # 每道题每个模型的分
+    # 每道题每个模型的分：打了档的那份才算（用户一般只给较好的那份打档）
     per = {lab: {} for lab in labels}
-    notes, unfinished = {}, []
+    notes, unfinished, both = {}, [], []
     for qid in qs:
         s = scores.get(qid) or {}
-        if not ((s.get("A") or {}).get("grade") and (s.get("B") or {}).get("grade")):
-            unfinished.append(qid)
-            continue
-        for side in "AB":
-            per[mp["map"][qid][side]][qid] = s[side]
         if s.get("note"):
             notes[qid] = s["note"]
+        graded = [side for side in "AB" if (s.get(side) or {}).get("grade")]
+        if not graded:
+            unfinished.append(qid)
+            continue
+        if len(graded) == 2:
+            both.append(qid)
+        for side in graded:
+            per[mp["map"][qid][side]][qid] = s[side]
+    sel = [v["grade"] for lab in labels for v in per[lab].values()]   # 选中的回复，每份一条
 
     done = len(qs) - len(unfinished)
     out = [f"# 群聊盲测结果 {a.date}", "",
@@ -65,33 +72,41 @@ def main():
            f"提示词 md5 `{runs[labels[0]].get('soul_md5')}`（skill 仓库 {runs[labels[0]].get('skill_head')}）。"
            f"A、B 按固定种子 {mp['seed']} 打乱，对应关系在 `盲测/对应.json`，打分时页面上看不到。用户在 `打分.html` 上打的分在 `打分.json`。",
            f"汇总时间 {bj('%Y-%m-%d %H:%M')}（北京时间），由 `summarize.py` 生成。", ""]
-    if unfinished:
-        out += [f"**还没打完**：{done}/30 道 A、B 都打了档，下面只算这 {done} 道。没打完的：{'、'.join(unfinished)}。", ""]
-
-    # 结论表
-    out += ["## 结论", "", "通过标准（第 53 条）：每 20 条答错不超过 1 条（答错率 ≤ 5%），能直接发的至少 70%。", "",
-            "| 模型 | 打了 | 能直接发 | 要小改 | 答错了 | 答错率 ≤ 5% | 能直接发 ≥ 70% | 过没过 |", "|---|---|---|---|---|---|---|---|"]
+    # 主口径：选中的回复
+    n = len(sel)
+    ok, fix, bad = (sum(1 for x in sel if x == k) for k in GRADES)
+    p1, p2 = bool(n) and bad / n <= 0.05, bool(n) and ok / n >= 0.70
+    out += ["## 结论", "",
+            f"**{'过了' if p1 and p2 else '第一轮没过'}（选中的回复能直接发 {100 * ok / n:.0f}%）**" + ("" if p1 and p2 else "，这 30 道并入训练集（决策第 62、69 条）。"), "",
+            "- 用户一般只给两份里较好的那份打档，所以按「选中的回复」算：每道题打了档的那份各算一份"
+            f"（{len(both)} 道两份都打了，两份都算）。{done} 道打了，{len(unfinished)} 道一份都没打：{'、'.join(unfinished) or '无'}，不补。",
+            "- 通过标准（第 53 条）：每 20 条答错不超过 1 条（答错率 ≤ 5%），能直接发的至少 70%。", "",
+            "| 口径 | 份数 | 能直接发 | 要小改 | 答错了 | 答错率 ≤ 5% | 能直接发 ≥ 70% | 过没过 |", "|---|---|---|---|---|---|---|---|",
+            f"| 选中的回复 | {n} | {ratio(ok, n)} | {ratio(fix, n)} | {ratio(bad, n)} | {'是' if p1 else '否'} | {'是' if p2 else '否'} | "
+            f"{'**过**' if p1 and p2 else '没过'} |", ""]
+    out += ["按模型分开：每行是这个模型的回复被选中、打了档的份数和档次。两个模型被选中的题不一样，不能当同题对比。", "",
+            "| 模型 | 被选中 | 能直接发 | 要小改 | 答错了 |", "|---|---|---|---|---|"]
     for lab in labels:
         g = [v["grade"] for v in per[lab].values()]
         n = len(g)
         ok, fix, bad = (sum(1 for x in g if x == k) for k in GRADES)
-        p1 = n and bad / n <= 0.05
-        p2 = n and ok / n >= 0.70
-        out.append(f"| {name[lab]} | {n} | {ratio(ok, n)} | {ratio(fix, n)} | {ratio(bad, n)} | {'是' if p1 else '否'} | {'是' if p2 else '否'} | "
-                   f"{'**过**' if p1 and p2 else '没过'} |")
+        out.append(f"| {name[lab]} | {n} | {ratio(ok, n)} | {ratio(fix, n)} | {ratio(bad, n)} |")
     out.append("")
+    if both:
+        out += ["两份都打了档的题：" + "；".join(
+            f"{qid}（" + "，".join(f"{name[lab]} {per[lab][qid]['grade']}" for lab in labels) + "）" for qid in both) + "。", ""]
 
     # 分类别
     intents = sorted({q["intent"] for q in qs.values()})
-    out += ["## 分类别", "", "每格是 能直接发 / 要小改 / 答错了。", "", "| 类别 | 题数 | " + " | ".join(name[l] for l in labels) + " |",
-            "|---|---|" + "---|" * len(labels)]
+    out += ["## 分类别", "", "选中的回复一栏是 能直接发 / 要小改 / 答错了；后两栏是这一类里各模型被选中几份。", "",
+            "| 类别 | 题数 | 打了的题 | 选中的回复 | " + " | ".join(f"{name[l]} 被选中" for l in labels) + " |",
+            "|---|---|---|---|" + "---|" * len(labels)]
     for it in intents:
-        ids = [qid for qid in qs if qs[qid]["intent"] == it and qid not in unfinished]
-        cells = []
-        for lab in labels:
-            g = [per[lab][qid]["grade"] for qid in ids]
-            cells.append(" / ".join(str(sum(1 for x in g if x == k)) for k in GRADES))
-        out.append(f"| {it} | {len(ids)} | " + " | ".join(cells) + " |")
+        ids = [qid for qid in qs if qs[qid]["intent"] == it]
+        g = [per[lab][qid]["grade"] for lab in labels for qid in ids if qid in per[lab]]
+        cells = [str(sum(1 for qid in ids if qid in per[lab])) for lab in labels]
+        out.append(f"| {it} | {len(ids)} | {sum(1 for qid in ids if qid not in unfinished)} | "
+                   + " / ".join(str(sum(1 for x in g if x == k)) for k in GRADES) + " | " + " | ".join(cells) + " |")
     out.append("")
 
     # token、用时、费用（30 道全算，不管打没打）
@@ -135,8 +150,12 @@ def main():
             t = metas[lab][qid]["turns"][-1]
             tm = f"{t.get('total_s')} s"
             cells.append(f"{v['grade'] + ('，看错图' if v.get('misread') else '') if v else '没打'}（{tm}）")
-        out.append(f"| {qid} | {qs[qid]['intent']} | " + " | ".join(cells) + f" | {notes.get(qid, '').replace('|', '｜')} |")
+        out.append(f"| {qid} | {qs[qid]['intent']} | " + " | ".join(cells) + f" | {'有，见下' if qid in notes else ''} |")
     out.append("")
+    if notes:   # 批注可能有多行，放表外原样引
+        out += ["## 用户批注", "", "原样引用 `打分.json` 里的 note（批注写在题上，不分 A、B；说的是哪一份要看批注本身和这道打了档的那份）。", ""]
+        for qid, note in notes.items():
+            out += [f"### {qid}（{qs[qid]['intent']}）", ""] + ["> " + l if l.strip() else ">" for l in note.strip().splitlines()] + [""]
     f = HERE / f"结果-{a.date}.md"
     f.write_text("\n".join(out), encoding="utf-8")
     print(f.name, f"打完 {done}/30")

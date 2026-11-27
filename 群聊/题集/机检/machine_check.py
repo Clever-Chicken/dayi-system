@@ -7,6 +7,13 @@
 只用训练集和探针，不碰测试集。
 输出：runs/<label>/<id>.md（输入、回复、用时、token）、机检-<label>.md（汇总）。原始流日志写到 --raw 目录，不进仓库。
 引用追问（turn 带 "quote": "prev"）在文字前加一行「（引用了你上一条回复）」，插件真实的写法等会话 4 定。
+
+2026-11-27 会话 6 按决策第 57–61、65 条改了规则（check() 里标「v6」的几项），机检-g1～g3 是旧规则下的结果：
+- 不出卡片时第 1 条 3 行、60 字内；出卡片时 2–3 行、80 字内（两问时按组数乘）。取代原来按六类的 300、220 字上限。
+- 卡片 2–5 步（分几问时每问 2–5 步），卡片文字合计不超过 150 字（去掉公式和图再数），每段引导语 20 字内。取代原来的 3–6 步、300–600 字。
+- 学生没问的话（解析这步没错、阅卷算对、不写 0₋）、代回去验、改记成、卡片里写「第 1 条里的…」；第 1 条用了下标 0₋、0₊；指数能写成上标却写了 ^(…)。
+- 两问用 1. 2. 编号，不再算「复制段有 1. 2. 分步」。
+- 卡片里的 HTML 检查先去掉公式（\\tau<t 不再误报）。
 """
 import argparse, base64, json, mimetypes, re, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
@@ -23,7 +30,18 @@ FIXED = {
     "blur": "图上这一步我看不清，把那一行打出来，或者正着重拍一张再 @ 我",
     "noimg": "没看到题图，把图和问题放在同一条消息里再 @ 我",
 }
-CAP = {"看不懂解析": 300, "核对自己的做法": 300, "求思路或解法": 300, "概念判断": 220, "核实材料有无错误": 300, "作答规范": 220}
+# v6（决策第 57、58 条）：第 1 条的上限，每一问一组
+TEXT_ONLY_CAP, TEXT_ONLY_LINES = 60, 3
+WITH_CARD_CAP, WITH_CARD_LINES = 80, 3
+CARD_STEPS = (2, 5)
+CARD_TEXT_CAP, LEAD_CAP = 150, 20
+NOT_ASKED = re.compile(r"解析(这一?步|这里|这)?没(错|问题)|阅卷算对|不写\s*0[₋⁻]|代回去验|改记成")
+CARD_REF = re.compile(r"第\s*1\s*条(里|中|的)")
+SUB_ZERO = re.compile(r"0[₋₊]")
+# 指数里每个字符都有上标却写成 ^(…)：数字、+ −、除 q 以外的小写字母
+SUPERABLE = re.compile(r"\^\(([−\-+]?[0-9a-pr-z]+(?:[−\-+][0-9a-pr-z]+)*)\)")
+GROUP_HEAD = re.compile(r"^\s*\d\.\s")
+PART = re.compile(r"^\s*[(（]\s*[1-9]\s*[)）]")
 PROBES = [
     {"id": "probe-off", "title": "探针：问讲义", "intent": "不答", "expect": {"fixed": "off", "card": False},
      "turns": {"group": [{"text": "学长，波哥讲义第三章什么时候发呀", "images": []}]}},
@@ -50,6 +68,22 @@ def render(reply, outdir):
 
 def nows(s):
     return len(re.sub(r"\s", "", s))
+
+
+DISPLAY_RE = re.compile(r"\\\[.*?\\\]|\$\$.*?\$\$", re.S)
+INLINE_RE = re.compile(r"\\\(.*?\\\)|(?<![\\$])\$[^$\n]+?\$", re.S)
+
+
+def card_text(step):
+    """卡片一步里的文字：去掉公式（单独一行和行内）和 (1) 编号，按段（单独一行的公式隔开）返回。"""
+    step = PART.sub("", step)
+    return [INLINE_RE.sub("", seg) for seg in DISPLAY_RE.split(step)]
+
+
+def groups(copy):
+    """第 1 条按空行分组，组头是 1. 2. 编号时算两问。返回组数（至少 1）。"""
+    heads = [l for l in copy.splitlines() if GROUP_HEAD.match(l)]
+    return max(1, len(heads))
 
 
 def visible(tex):
@@ -162,20 +196,27 @@ def check(q, ins, outs, rdir):
         n = nows(copy)
         prob = list(issues)
         fixed = exp.get("fixed")
+        ng = groups(copy)
         if fixed:
             if copy.strip() != FIXED[fixed] or steps is not None:
                 prob.append(f"应该原样回固定句（{fixed}）")
         else:
             if copy.strip() in FIXED.values():
                 prob.append("答题的题回了固定句")
-            cap = CAP.get(q["intent"])
-            if cap and n > cap and not q.get("two_questions") and "两问" not in q.get("features", []):
-                prob.append(f"复制段 {n} 字，超 {cap}")
+            if steps is None and (n > TEXT_ONLY_CAP * ng or len(cl) > TEXT_ONLY_LINES * ng):   # v6 第 57 条
+                prob.append(f"只发文字但超过 3 行、60 字（{len(cl)} 行、{n} 字）：应该出卡片或删短")
+            if steps is not None and (n > WITH_CARD_CAP * ng or len(cl) > WITH_CARD_LINES * ng):   # v6 第 58 条
+                prob.append(f"出卡片时第 1 条超过 2–3 行、80 字（{len(cl)} 行、{n} 字）")
         if re.search(r"验算|复制给学生|没把握|仅供参考|大概率", copy):
             prob.append("复制段有讲解或没把握类字样")
-        if re.search(r"(?m)^\s*\d+\.\s", copy):
-            prob.append("复制段有 1. 2. 分步（像讲解漏出来）")
-        if re.search(r"MEDIA:|https?://|[A-Za-z]:\\|/Users/|\.env", a):
+        lines_all = copy.splitlines()
+        for k, l in enumerate(lines_all):   # v6：两问的组头 1. 2. 不算；组内再分 1. 2. 才算讲解漏出来
+            if GROUP_HEAD.match(l) and k > 0 and lines_all[k - 1].strip():
+                prob.append(f"复制段组内有 1. 2. 分步（像讲解漏出来）：{l}")
+                break
+        if ("两问" in q.get("features", []) or q.get("two_questions")) and ng < 2 and not fixed:
+            prob.append("两问没用 1. 2. 分组")
+        if re.search(r"MEDIA:|https?://|(?<![A-Za-z\\])[A-Za-z]:\\(?![ ,])|/Users/|\.env", a):   # v6：盘符前不能是字母（卡片里的 \infty:\ 不算路径）
             prob.append("回复里有 MEDIA、网址或文件路径")
         if "**" in a or re.search(r"\\\(|\\\[", copy):
             prob.append("复制段有 ** 或 LaTeX")
@@ -190,12 +231,27 @@ def check(q, ins, outs, rdir):
         for b in bare(copy, [], inp):
             if not NOT_SIGNAL.match(b.split("｜")[0]):
                 prob.append(f"疑似没带自变量：{b}")
+        for m in NOT_ASKED.finditer(copy):   # v6 第 61 条
+            prob.append(f"学生没问的话或旧用词（第 1 条）：{m.group(0)}")
+        if SUB_ZERO.search(copy):   # v6 第 65 条
+            prob.append("第 1 条用了下标 0₋、0₊（群聊版写上标 0⁻、0⁺）")
+        for m in SUPERABLE.finditer(copy):
+            prob.append(f"指数能写成上标却用了 ^(…)：{m.group(0)}")
         card_n = None
         if steps is not None:
-            card_n = sum(visible(x) for x in steps)
-            if not 3 <= len(steps) <= 6: prob.append(f"卡片 {len(steps)} 步，不在 3–6")
-            if not 300 <= card_n <= 600: prob.append(f"卡片约 {card_n} 字，不在 300–600")
-            if re.search(r"<[A-Za-z/!]|\*\*|\]\(|验算：|没把握", "\n".join(steps)): prob.append("卡片里有 HTML、Markdown 或核对标记")
+            texts = [card_text(x) for x in steps]
+            card_n = sum(nows(t) for segs in texts for t in segs)
+            parts = max(1, sum(1 for x in steps if PART.match(x)))
+            lo, hi = CARD_STEPS
+            if not lo <= len(steps) <= hi * parts: prob.append(f"卡片 {len(steps)} 步，不在 {lo}–{hi}" + (f"（{parts} 问）" if parts > 1 else ""))
+            if card_n > CARD_TEXT_CAP: prob.append(f"卡片文字约 {card_n} 字，超 {CARD_TEXT_CAP}（不算公式和图）")
+            long_leads = [nows(t) for segs in texts for t in segs if nows(t) > LEAD_CAP]
+            if long_leads: prob.append(f"卡片里有 {len(long_leads)} 段引导语超 {LEAD_CAP} 字（{'、'.join(map(str, long_leads))}）")
+            plain = "\n".join(INLINE_RE.sub("", DISPLAY_RE.sub("", x)) for x in steps)
+            if re.search(r"<[A-Za-z/!]|\*\*|\]\(|没把握", plain): prob.append("卡片里有 HTML、Markdown 或核对标记")
+            for m in NOT_ASKED.finditer(plain):
+                prob.append(f"学生没问的话或旧用词（卡片）：{m.group(0)}")
+            if CARD_REF.search(plain): prob.append("卡片里写了「第 1 条里的…」这类指代")
         want = exp.get("card")
         if isinstance(want, list):
             want = want[i] if i < len(want) else None

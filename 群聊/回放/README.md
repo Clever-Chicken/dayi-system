@@ -4,6 +4,11 @@
 
 ## 现状（2026-11-27 北京时间）
 
+- **会话 6 改版（最新，停在图集等用户看）**：第一轮盲测没过（选中的回复能直接发 19/29 = 66%，见 `结果-2026-11-27.md`），按决策第四轮改成「第 1 条短文字 + 波哥式卡片」，提示词 skill 仓库 `f87ec6d7`。
+  - Sonnet 5.5、xhigh 重跑 70 道（训练集 40 `train-s6`、旧测试集 30 `test-s6`）：71 轮严格格式全对、图 3/3 编成、卡片 0 张有被裁公式；出卡片 60 轮、只发文字 11 轮；整段用时中位 56.8 秒、p90 122.3 秒、最长 227.5 秒（test-26，带零极点图），没有超 4 分钟的。标价约 7.6 美元（加上试跑 `s6-try1-*` 约 9.4 美元）。
+  - 机检（新规则）33 条，大多是自变量误报；真问题：4 道两问没用 1. 2. 分组（train-04、train-32、test-03、test-28），3 张卡片有引导语超 20 字（test-06、test-13、test-14），3 行超 40 字（train-11、train-30、test-20）；train-08「自己乘自己积分为 1」被当成「让学生自己验」，是误报。明细在 `回放-train-s6.md`、`回放-test-s6.md`。
+  - 图集：`python3 -I 群聊/回放/serve_gallery.py`，内置浏览器开 `http://127.0.0.1:8771/`。
+  - 下面几条是会话 3 的记录。
 - **训练集**：40 道按推荐改了 11 条候选。
   - 前 10 条改完（`33db37ca`）重跑：答错从 3 道降到 0，能直接发从 25 道升到 37 道（审查子代理判的，不是盲审）。
   - 定稿（`3931c6dc`）上 40 道又跑了一遍：没全审，读过的 19 道没看到退步；用时最长 186 秒，没有超 4 分钟的。
@@ -42,6 +47,18 @@ python3 -I 群聊/回放/replay.py --set test --label test-opus --model claude-o
 - `--effort` 默认 xhigh，`--only` 只跑几道，`--render-only` 不重跑模型、只按 `reply.txt` 重新渲染（会话 1 修了渲染器后用）。
 - 统计（用时分布、token、格式、出图，外加 `群聊/题集/机检/machine_check.py` 的规则）：`python3 -I 群聊/回放/stats.py train-s2 [--compare train-s1]`，出 `回放-<label>.md`。
 - 卡片里被裁掉的公式：`python3 -I 群聊/回放/check_clip.py train-s2`，写 `runs/<label>/clip.json`。
+
+**会话 6 图集**（改前改后对照）：
+
+```bash
+python3 -I 群聊/回放/make_gallery.py --train train-s6 --test test-s6
+```
+
+```bash
+python3 -I 群聊/回放/serve_gallery.py
+```
+
+然后在内置浏览器里开 `http://127.0.0.1:8771/`（跳到图集页）。
 
 **盲测打分**：
 
@@ -83,6 +100,9 @@ python3 -I 群聊/回放/summarize.py
 | `check_clip.py` | 查卡片里比卡片宽、被裁掉的公式（render 的 report.json 查不出来） |
 | `make_blind.py` → `打分.html`、`盲测/对应.json` | 测试集两份回答按固定种子打乱成 A、B；对应关系只在 `对应.json`，页面里没有模型名、用时、token |
 | `serve.py` | 只听 127.0.0.1 的打分服务，只给打分页、`盲测/img/`、`data/days/resources/`；分数写 `打分.json` |
-| `summarize.py` → `结果-<日期>.md` | 打完分后的汇总 |
+| `summarize.py` → `结果-<日期>.md` | 打完分后的汇总。会话 6 起主口径是「选中的回复」：用户一般只给较好的那份打档，每份打了档的回复各算一份 |
+| `批注处理-2026-11-27.md` | 第一轮盲测的批注逐条怎么处理的（写进提示词、渲染、特例不写） |
+| `make_gallery.py` → `图集-会话6.html` | 会话 6 的改前改后图集：学生原话和题图、改前用户选中的回复、改后的文字和卡片、用时、机检 |
+| `serve_gallery.py` | 只听 127.0.0.1 的只读服务，只给图集页、题图、卡片 PNG，默认端口 8771 |
 | `候选-<日期>.md` | 训练集回放找到的问题和提示词候选修改 |
 | `runs/<label>/` | 每道题一个目录：`meta.json`（用时、token、渲染结果）、`t<N>/reply.txt`（模型原样回复）、`t<N>/render/`（`text.txt`、`card.png`、`report.json`）；`run.json` 记模型、思考强度、提示词 md5 和 skill 仓库提交号。`stream.jsonl`、`stderr.txt`、`build/`、`figs/` 不进 git |

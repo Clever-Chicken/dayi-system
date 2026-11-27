@@ -230,7 +230,7 @@ def _fit(dom: str) -> list[dict]:
 
 def run_layout() -> list[dict]:
     rows = []
-    wide = "y(t)=" + "+".join(f"{k}x_{k}(t-{k})" for k in range(1, 4))            # 约 30 个字符宽，缩一点放得下
+    wide = "y(t)=" + "+".join(f"{k}x_{k}(t-{k})" for k in range(1, 5))            # 约 40 个字符宽（栏宽 343 px 放约 25 个），缩一点放得下
     huge = "y(t)=" + "+".join(f"{k}x_{k}(t-{k})" for k in range(1, 30))           # 缩到下限也放不下
     dom = _dom([f"先看\\[{wide}\\]", f"再看\\[{huge}\\]", "短的\\[x(t)=1\\]"])
     fit = _fit(dom)
@@ -247,6 +247,12 @@ def run_layout() -> list[dict]:
     same = bool(inner(d1) and inner(d2)) and inner(d1).group(0) == inner(d2).group(0) == inner(d3).group(0)
     dd = _dom(["单独一行\\[\\dfrac{1}{2}\\]"])
     rows.append({"name": "行内 \\dfrac 按 \\tfrac 排、单独一行不变", "ok": same and re.search(r'data-tex="', dd) is None and "mfrac" in dd and "reset-size6 size3" not in dd})
+    # 会话 6：没有圆圈编号；步骤开头的 (1)、（2） 排成分问小标题，正文里不再留编号；(12) 这类不是分问编号，原样留着
+    dom = _dom(["(1) 方程两边取 z 变换\\[Y(z)=X(z)\\]", "则有\\[H(z)=1\\]", "（2）极点为\\[z=0.5\\]", "(12) 不是编号"])
+    body = dom[dom.find("<body"):]
+    pns = re.findall(r'<span class="pn">\(([0-9])\)</span>', body)
+    rows.append({"name": "分问编号排成小标题、没有圆圈编号", "ok": pns == ["1", "2"] and body.count('<li class="part">') == 2
+                 and 'class="num"' not in body and "（2）" not in body and "(12) 不是编号" in body, "pns": pns})
     return rows
 
 

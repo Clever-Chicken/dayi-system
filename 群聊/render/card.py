@@ -1,5 +1,8 @@
 """把解析好的卡片排成 HTML（A 样式，样张 群聊/样张/卡片样式.html 第 2 条），用无头 Chrome 截成 375 宽、3 倍的 PNG。只用标准库。
 
+版式（2026-11-27 会话 6，决策第 64 条）：照波哥真题解析，每步是「一行短引导语 + 居中的公式」，不要步骤圆圈编号，
+栏宽 343 px（约 25 个字符的公式）。步骤文字以 (1)、（2） 这类编号开头的，是那一问的第一步，编号排成小标题。
+
 安全：
 - 步骤文字全部 HTML 转义，只有 \\( \\)、\\[ \\]（和修过的 $ $、$$ $$）里的内容交给 KaTeX，放在 data-tex 属性里，不拼进 HTML。
 - KaTeX 用本地文件（katex/），trust: false，maxExpand、maxSize 都设上限；\\href、\\url 和看着像网址的字先删掉。
@@ -25,7 +28,7 @@ HERE = Path(__file__).resolve().parent
 KATEX = HERE / "katex"
 WIDTH, SCALE, CHROME_TIMEOUT = 375, 3, 40
 FIG_PX_PER_CM = 29.5      # 图按实际尺寸缩到 0.78 倍：12pt 的字在卡片里约 12.5px；太宽的再缩到框宽
-FIG_BOX_PX = 289          # 图框里能放的宽（375 − 卡片左右边距 36 − 编号列 32 − 图框内边距和边线 18）
+FIG_BOX_PX = 325          # 图框里能放的宽（375 − 卡片左右边距 32 − 图框内边距和边线 18）
 MAX_HEIGHT = 6000         # 卡片超过这么高（CSS px）只截到这里
 
 if os.name == "nt":
@@ -39,6 +42,7 @@ _HREF = re.compile(r"\\href\s*\{[^{}]*\}\s*\{([^{}]*)\}")
 _URLCMD = re.compile(r"\\url\s*\{[^{}]*\}")
 _TAG = re.compile(r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>")
 _MATH = re.compile(r"\\\[(.+?)\\\]|\\\((.+?)\\\)|\$\$(.+?)\$\$|(?<![\\$])\$(?!\s)([^$\n]+?)(?<!\s)\$", re.S)
+_PART = re.compile(r"^\s*[(（]\s*([1-9])\s*[)）]\s*")   # 步骤开头的 (1)、（2）：那一问的第一步
 _TAIL = re.compile(r"[，。、；：！？）》」』】,.;:!?)\]]+")   # 不该出现在行首的标点
 MIN_SCALE = 0.65          # 超宽公式最多缩到原字号的这么多；再放不下就记进报告（formulas_clipped）
 
@@ -82,6 +86,12 @@ def segments(text: str, notes: list[str]) -> list[tuple[str, str]]:
     if re.search(r"\\[()\[\]]", leftover):
         notes.append(NOTE_UNPAIRED)
     return out
+
+
+def part_label(text: str) -> tuple[str, str]:
+    """步骤开头的 (1)、（2）拿出来排成小标题；返回 (编号, 去掉编号后的文字)，没有编号时编号是空串。"""
+    m = _PART.match(text)
+    return (m.group(1), text[m.end():]) if m else ("", text)
 
 
 def _step_html(text: str, notes: list[str]) -> str:
@@ -148,8 +158,8 @@ STYLE = """
 :root{--ink:#3F3E5A;--sea:#8093B4;--cloud:#E4DFED;--coral:#E0525C;--wm:#F6D3BD}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:#fff}
-body{width:375px;color:var(--ink);font:15px/1.75 "PingFang SC","Microsoft YaHei","Source Han Sans SC","Noto Sans CJK SC",sans-serif}
-.card{position:relative;width:375px;background:#fff;overflow:hidden;padding:22px 18px 20px}
+body{width:375px;color:var(--ink);font:15px/1.7 "PingFang SC","Microsoft YaHei","Source Han Sans SC","Noto Sans CJK SC",sans-serif}
+.card{position:relative;width:375px;background:#fff;overflow:hidden;padding:22px 16px 20px}
 .card > *{position:relative;z-index:1}
 .card .wm{position:absolute;left:50%;top:50%;z-index:2;pointer-events:none;mix-blend-mode:multiply;
   transform:translate(-50%,-50%) rotate(-45deg);white-space:nowrap;
@@ -158,11 +168,12 @@ body{width:375px;color:var(--ink);font:15px/1.75 "PingFang SC","Microsoft YaHei"
 .head .tag{display:inline-block;font-size:12px;line-height:1;color:#fff;background:var(--coral);
   border-radius:3px;padding:4px 6px;margin-right:8px;font-weight:400;vertical-align:1px}
 .steps{list-style:none;margin:16px 0 0;padding:0}
-.steps li{display:grid;grid-template-columns:24px 1fr;gap:8px;margin:0 0 10px}
+.steps li{display:block;margin:0 0 10px}
 .steps li > div{min-width:0;white-space:pre-line;overflow-wrap:anywhere}
-.num{width:22px;height:22px;border-radius:50%;background:var(--sea);color:#fff;font-size:12px;
-  display:flex;align-items:center;justify-content:center;margin-top:3px}
-.katex-display{margin:6px 0;overflow:hidden}
+.steps li.part{margin-top:14px}
+.steps li.part:first-child{margin-top:0}
+.pn{font-weight:600;color:var(--sea);margin-right:6px}
+.katex-display{margin:4px 0 8px;overflow:hidden;text-align:center}
 .tex.display{white-space:normal}
 .tex .tail{font:normal 15px/1 "PingFang SC","Microsoft YaHei","Source Han Sans SC","Noto Sans CJK SC",sans-serif}
 .lead{margin-top:14px}
@@ -229,7 +240,10 @@ def build_html(parsed, fig_results: list[dict], notes: list[str]) -> str:
     items = []
     for n, step in enumerate(parsed.steps, 1):
         figs = "".join(_fig_html(next(it)) for _ in step.figures)
-        items.append(f'<li><span class="num">{n}</span><div>{_step_html(step.text, notes)}{figs}</div></li>')
+        pn, body = part_label(step.text)
+        cls = ' class="part"' if pn else ""
+        label = f'<span class="pn">({pn})</span>' if pn else ""
+        items.append(f'<li{cls}><div>{label}{_step_html(body, notes)}{figs}</div></li>')
     katex_js = (KATEX / "katex.min.js").read_text(encoding="utf-8")
     csp = f"default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; script-src 'nonce-{nonce}'"
     return ("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
