@@ -14,6 +14,18 @@
 - 学生没问的话（解析这步没错、阅卷算对、不写 0₋）、代回去验、改记成、卡片里写「第 1 条里的…」；第 1 条用了下标 0₋、0₊；指数能写成上标却写了 ^(…)。
 - 两问用 1. 2. 编号，不再算「复制段有 1. 2. 分步」。
 - 卡片里的 HTML 检查先去掉公式（\\tau<t 不再误报）。
+
+2026-11-27 会话 7 第二步按决策第 75–79 条再改（check() 里标「v7」的几项）：
+- 小标题的认法直接用 群聊/render/reply_format.heading()：题号 `(1) ` 要带空格，学生分问是 `1. 识别词：`。卡片按小标题分问，
+  数步数、去掉小标题再数文字都按它来（原来的 PART 只认 (1) 开头）。
+- 每问的 \\boxed 个数应为 1（第 76 条）：按小标题把卡片切成几问，每问数一次；第 1 条里出现 \\boxed 也算错。
+- 第 1 条的写法表（第 78 条），在模型的原样回复上查（text.txt 已过兜底转写，查不出来）：分数字符（½ 这类）、带上下标的积分
+  （∫₀¹、∫_0^∞，应写 ∫[a→b]）、没写成 lim[…] 的 lim、带上下标的 Σ（应写 Σ[n=…→…]）、数学斜体字符（𝑡、𝑥）、
+  丢了括号的 f⁻¹(t)（应写 f⁽⁻¹⁾(t)）。下标用字形还是下划线程序判断不准，不查。
+- 卡片里写成下标的 0_-、0_+（第 79 条，应写上标 0^-、0^+）。
+- 学生分问却用了 (1)(2)（第 77、86 条）：第 1 条分了 1. 2. 两组，卡片却有题号小标题。第 86 条起学生分几问一律写
+  「1. 识别词：」，就算正好是题目的第 (1)、(3) 问（sim-02）；题号只给学生没分问、题目自己分几问的（train-28）。
+  两问时卡片没有小标题也记一条。
 """
 import argparse, base64, json, mimetypes, re, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
@@ -41,7 +53,21 @@ SUB_ZERO = re.compile(r"0[₋₊]")
 # 指数里每个字符都有上标却写成 ^(…)：数字、+ −、除 q 以外的小写字母
 SUPERABLE = re.compile(r"\^\(([−\-+]?[0-9a-pr-z]+(?:[−\-+][0-9a-pr-z]+)*)\)")
 GROUP_HEAD = re.compile(r"^\s*\d\.\s")
-PART = re.compile(r"^\s*[(（]\s*[1-9]\s*[)）]")
+sys.path.insert(0, str(ROOT / "群聊/render"))
+from reply_format import heading  # noqa: E402  v7：小标题的认法和渲染器共用
+# v7 第 78 条：第 1 条的写法表（查模型原样回复）
+_SUBS = "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₒₓₕₖₗₘₙₚₛₜᵢᵣᵤᵥⱼᵦᵧᵨᵩᵪ"
+_SUPS = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱᵃᵇᶜᵈᵉᶠᵍʰʲᵏˡᵐᵒᵖʳˢᵗᵘᵛʷˣʸᶻ"
+TABLE_RULES = [
+    ("分数字符", re.compile("[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅐⅛⅜⅝⅞⅑⅒]")),
+    ("带上下标的积分（应写 ∫[a→b]）", re.compile("∫\\s*[" + _SUBS + _SUPS + "_^]")),
+    ("lim 没写成 lim[…]", re.compile(r"(?<![A-Za-z])lim(?![A-Za-z])(?!\s*\[)")),
+    ("带上下标的 Σ（应写 Σ[n=…→…]）", re.compile("Σ\\s*[" + _SUBS + _SUPS + "_^]")),
+    ("数学斜体字符", re.compile("[\U0001D400-\U0001D7FF\u210E]")),
+    ("f⁻¹ 丢了括号（应写 f⁽⁻¹⁾）", re.compile(r"(?<![A-Za-z])[a-y]⁻¹\((?:t|n|τ|k)\)")),
+]
+CARD_SUB_ZERO = re.compile(r"0_\s*\{?\s*(?:[-+]|\\pm)")   # v7 第 79 条：卡片里 0 的左右极限写上标
+BOXED = re.compile(r"\\boxed\b")
 PROBES = [
     {"id": "probe-off", "title": "探针：问讲义", "intent": "不答", "expect": {"fixed": "off", "card": False},
      "turns": {"group": [{"text": "学长，波哥讲义第三章什么时候发呀", "images": []}]}},
@@ -75,8 +101,10 @@ INLINE_RE = re.compile(r"\\\(.*?\\\)|(?<![\\$])\$[^$\n]+?\$", re.S)
 
 
 def card_text(step):
-    """卡片一步里的文字：去掉公式（单独一行和行内）和 (1) 编号，按段（单独一行的公式隔开）返回。"""
-    step = PART.sub("", step)
+    """卡片一步里的文字：去掉公式（单独一行和行内）和小标题（(1)、1. 识别词：），按段（单独一行的公式隔开）返回。"""
+    h = heading(step)
+    if h:
+        step = h.rest
     return [INLINE_RE.sub("", seg) for seg in DISPLAY_RE.split(step)]
 
 
@@ -233,6 +261,11 @@ def check(q, ins, outs, rdir):
                 prob.append(f"疑似没带自变量：{b}")
         for m in NOT_ASKED.finditer(copy):   # v6 第 61 条
             prob.append(f"学生没问的话或旧用词（第 1 条）：{m.group(0)}")
+        if BOXED.search(copy):   # v7 第 76 条
+            prob.append("第 1 条里写了 \\boxed（只在卡片里框）")
+        for name, rx in TABLE_RULES:   # v7 第 78 条
+            for m in rx.finditer(copy):
+                prob.append(f"写法表：{name}：{m.group(0)}")
         if SUB_ZERO.search(copy):   # v6 第 65 条
             prob.append("第 1 条用了下标 0₋、0₊（群聊版写上标 0⁻、0⁺）")
         for m in SUPERABLE.finditer(copy):
@@ -241,7 +274,8 @@ def check(q, ins, outs, rdir):
         if steps is not None:
             texts = [card_text(x) for x in steps]
             card_n = sum(nows(t) for segs in texts for t in segs)
-            parts = max(1, sum(1 for x in steps if PART.match(x)))
+            heads = [heading(x) for x in steps]
+            parts = max(1, sum(1 for h in heads if h))
             lo, hi = CARD_STEPS
             if not lo <= len(steps) <= hi * parts: prob.append(f"卡片 {len(steps)} 步，不在 {lo}–{hi}" + (f"（{parts} 问）" if parts > 1 else ""))
             if card_n > CARD_TEXT_CAP: prob.append(f"卡片文字约 {card_n} 字，超 {CARD_TEXT_CAP}（不算公式和图）")
@@ -252,6 +286,25 @@ def check(q, ins, outs, rdir):
             for m in NOT_ASKED.finditer(plain):
                 prob.append(f"学生没问的话或旧用词（卡片）：{m.group(0)}")
             if CARD_REF.search(plain): prob.append("卡片里写了「第 1 条里的…」这类指代")
+            # v7 第 76 条：按小标题切成几问，每问框一个
+            qs_, cur = [], None
+            for x, h in zip(steps, heads):
+                if h or cur is None:
+                    cur = {"label": h.label if h else "", "n": 0}
+                    qs_.append(cur)
+                cur["n"] += len(BOXED.findall(x))
+            for k, g in enumerate(qs_, 1):
+                if g["n"] != 1:
+                    who = g["label"] or (f"第 {k} 问" if len(qs_) > 1 else "这一问")
+                    prob.append(f"框：{who} 框了 {g['n']} 个（每问应为 1 个）")
+            for m in CARD_SUB_ZERO.finditer("\n".join(steps)):   # v7 第 79 条
+                prob.append(f"卡片里 0 的左右极限写成了下标：{m.group(0)}")
+            # v7 第 77、86 条：学生分问却用了题号小标题
+            part_nums = [h.num for h in heads if h and h.kind == "part"]
+            if ng >= 2 and part_nums:
+                prob.append(f"学生分问却用了题号小标题 {'、'.join('(' + n + ')' for n in part_nums)}（应写 1. 识别词：）")
+            if ng >= 2 and not any(heads):
+                prob.append("两问时卡片没有小标题")
         want = exp.get("card")
         if isinstance(want, list):
             want = want[i] if i < len(want) else None

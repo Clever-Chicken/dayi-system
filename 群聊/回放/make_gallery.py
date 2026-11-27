@@ -1,13 +1,17 @@
-"""会话 6 的本地图集：改版前后并排，给用户看（决策第 67 条）。
+"""会话 6、7 的本地图集：改版前后并排，给用户看（决策第 67、81 条）。
 
     python3 -I 群聊/回放/make_gallery.py [--train train-s6b] [--test test-s6b]   → 群聊/回放/图集-会话6.html
+    python3 -I 群聊/回放/make_gallery.py --train train-s7 --test test-s7         → 群聊/回放/图集-会话7.html（改前 = s6b）
+
+会话 7 起：--train 是 train-s7 时，页名、标题按「会话7」，改前那栏换成会话 6 图集那一轮（--before s6b，即 train-s6b、test-s6b），
+每题一份；也可以用 --name、--before 自己指定。不给 --before 时照会话 6 的口径（下面这段）。
 
 每道题一行：学生原话和题图；改前的回复（测试集取用户打了档的那份，没打的两份都放；训练集取 3931c6dc 那一轮 train-s3a、train-s3b）；
 改后的文字和卡片、用时、机检问题。用户批注过的题排前面，然后是旧测试集其余的题，最后是训练集。
 页面里有学生照片、昵称和原话，只在本机看：用 serve_gallery.py 在 127.0.0.1 打开，不传任何外部网站。
 图片都用相对仓库根目录的路径，页面不内联图片，也不连外网。
 """
-import argparse, html, json, re, sys
+import argparse, html, json, re, sys, tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -16,7 +20,7 @@ sys.path.insert(0, str(ROOT / "群聊/题集/机检"))
 import machine_check as mc  # noqa: E402
 
 BEFORE_TRAIN = ("train-s3a", "train-s3b")   # 3931c6dc 定稿那一轮，40 道分两批跑的
-OUT = HERE / "图集-会话6.html"
+SESSIONS = {"train-s6b": ("会话6", None), "train-s7": ("会话7", "s6b")}   # --train → (页名, 改前那一轮)
 
 
 def load_sets():
@@ -73,7 +77,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--train", default="train-s6b")
     ap.add_argument("--test", default="test-s6b")
+    ap.add_argument("--name", help="页名里的会话名，比如 会话7；默认按 --train 查 SESSIONS")
+    ap.add_argument("--before", help="改前那一栏用哪一轮（轮名，比如 s6b → train-s6b、test-s6b）；默认按 --train 查 SESSIONS")
     a = ap.parse_args()
+    name0, before0 = SESSIONS.get(a.train, (a.train.split("-", 1)[-1], None))
+    a.name = a.name or name0
+    a.before = a.before or before0
+    out_file = HERE / f"图集-{a.name}.html"
+    mech_dir = Path(tempfile.mkdtemp(prefix=f"gallery-{a.name}-mech-"))
     qs = load_sets()
     scores = json.loads((HERE / "打分.json").read_text(encoding="utf-8"))["scores"]
     mp = json.loads((HERE / "盲测/对应.json").read_text(encoding="utf-8"))["map"]
@@ -86,14 +97,20 @@ def main():
     order = noted + [q for q in test_ids if q not in noted] + train_ids
 
     rows, stats = [], {"n": 0, "turns": 0, "over4": [], "over5": [], "bad_parse": [], "cards": 0, "text_only": 0,
-                       "total": [], "text": [], "cost": 0.0, "mech": 0, "missing": []}
+                       "total": [], "text": [], "cost": 0.0, "mech": 0, "missing": [], "figs": 0, "fig_turns": 0}
     for qid in order:
         q = qs[qid]
         label = a.test if qid.startswith("test-") else a.train
         m_after = meta(label, qid)
         # 改前
         befores = []
-        if qid.startswith("test-"):
+        if a.before:
+            lab = f"{'test' if qid.startswith('test-') else 'train'}-{a.before}"
+            mb = meta(lab, qid)
+            if mb:
+                befores += [(f"改前 · sonnet-5-5 · {lab}（会话 6 图集那一轮）· 第 {i} 轮", turn_view(lab, qid, i, t))
+                            for i, t in enumerate(mb["turns"], 1)]
+        elif qid.startswith("test-"):
             sc = scores.get(qid) or {}
             sides = [s for s in "AB" if (sc.get(s) or {}).get("grade")] or ["A", "B"]
             for side in sides:
@@ -120,7 +137,7 @@ def main():
                 ins.append(("（引用了你上一条回复）\n" if turn.get("quote") == "prev" else "") + (turn["text"] or "（只有图）"))
                 outs.append((t.get("model_s", 0), t.get("in", 0), t.get("out", 0), v["reply"]))
             try:
-                mech = mc.check(q, ins, outs, Path("/tmp") / "gallery-s6-mech")
+                mech = mc.check(q, ins, outs, mech_dir)
             except Exception as exc:   # noqa: BLE001
                 mech = [{"problems": [f"机检出错：{exc}"]}] * len(afters)
             for i, (v, mrow) in enumerate(zip(afters, mech), 1):
@@ -134,6 +151,8 @@ def main():
                 stats["text"].append(v["text_s"])
                 stats["cost"] += v.get("cost") or 0
                 stats["cards" if v["render"].get("has_card") else "text_only"] += 1
+                stats["figs"] += v["render"].get("figs") or 0
+                stats["fig_turns"] += 1 if v["render"].get("figs") else 0
                 if v["total_s"] > 240:
                     stats["over4"].append(f"{qid} 第 {i} 轮 {v['total_s']} 秒")
                 if v["total_s"] > 300:
@@ -184,14 +203,14 @@ def main():
 
     toc = " ".join(f'<a href="#{q}">{q}</a>' for q in order)
     summary = f"""<ul>
-<li>改后：{stats['n']} 道、{stats['turns']} 轮（训练集 {a.train}，旧测试集 {a.test}；Sonnet 5.5，xhigh）。出卡片 {stats['cards']} 轮，只发文字 {stats['text_only']} 轮。</li>
+<li>改后：{stats['n']} 道、{stats['turns']} 轮（训练集 {a.train}，旧测试集 {a.test}；Sonnet 5.5，xhigh）。出卡片 {stats['cards']} 轮，只发文字 {stats['text_only']} 轮；图 {stats['figs']} 张，在 {stats['fig_turns']} 轮里。</li>
 <li>整段用时（秒）：中位 {pct(stats['total'], .5)}，p90 {pct(stats['total'], .9)}，最长 {max(stats['total'], default='—')}；文字用时中位 {pct(stats['text'], .5)}。</li>
 <li>超 4 分钟：{'；'.join(stats['over4']) or '无'}。超 5 分钟：{'、'.join(stats['over5']) or '无'}。</li>
 <li>解析不了或格式不对：{'；'.join(stats['bad_parse']) or '无'}。机检问题合计 {stats['mech']} 条（每题右栏可展开）。</li>
 <li>标价费用合计 {stats['cost']:.2f} 美元。{('还没跑的：' + '、'.join(stats['missing'])) if stats['missing'] else ''}</li>
 </ul>"""
     page = f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>会话 6 改版图集</title>
+<title>{a.name} 改版图集</title>
 <style>
 :root{{--ink:#3F3E5A;--sea:#8093B4;--cloud:#E4DFED;--coral:#E0525C;--bg:#faf9fc}}
 body{{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 -apple-system,"PingFang SC",sans-serif}}
@@ -215,13 +234,13 @@ img.card{{width:375px;max-width:100%;border:1px solid var(--cloud);border-radius
 .muted{{color:#999;font-size:12px}} .bad{{color:var(--coral)}}
 details.mech{{font-size:12px;margin-top:4px}}
 </style></head><body>
-<header><h1>会话 6 改版图集：改前 / 改后</h1>
-<div class="muted">只在本机看（有学生照片和昵称）。左：学生原话和题图；中：改前的回复（测试集是你打了档的那份）；右：改后的第 1 条文字和卡片、用时、机检。你批注过的题排在最前。</div>
+<header><h1>{a.name} 改版图集：改前 / 改后</h1>
+<div class="muted">只在本机看（有学生照片和昵称）。左：学生原话和题图；中：{('改前的回复：' + a.before + '，会话 6 图集里的那一份') if a.before else '改前的回复（测试集是你打了档的那份）'}；右：改后的第 1 条文字和卡片、用时、机检。你批注过的题排在最前。</div>
 {summary}<div class="toc">{toc}</div></header>
 {"".join(rows)}
 </body></html>"""
-    OUT.write_text(page, encoding="utf-8")
-    print(OUT.name, stats["n"], "道", stats["turns"], "轮", "超4分钟", len(stats["over4"]), "解析问题", len(stats["bad_parse"]))
+    out_file.write_text(page, encoding="utf-8")
+    print(out_file.name, stats["n"], "道", stats["turns"], "轮", "超4分钟", len(stats["over4"]), "解析问题", len(stats["bad_parse"]))
 
 
 if __name__ == "__main__":
