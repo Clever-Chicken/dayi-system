@@ -45,6 +45,9 @@
 - 框里没有等号又不是判断式的（`\\Rightarrow\\boxed{-4}`、只框一个式子没写所求的量）。判断式：框里（去掉 cases 环境之后）有
   < > ≤ ≥ ≠ \\le \\ge \\lt \\gt \\ne \\in \\subset 之类，或者有带汉字的 \\text{}（\\text{稳定}）。cases 里的取值范围不算判断，
   所以只框一个分段式、左边没写 f(n)= 的照样记。同一个框两项都占时只记第一项。
+
+同日会话 9 第二轮按决策第 114 条再改（标「v11」）：一问框了几个时，单独一行、整行只有一个框、框里写了「量 = 结果」的
+（\\[ \\boxed{B=-\\frac14} \\]），也算并列结果的合格写法，不再要求行首写 \\text{标签：}（test-37 的 5 个框）。
 """
 import argparse, base64, json, mimetypes, re, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
@@ -150,6 +153,19 @@ def boxes(tex):
             j += 1
         out.append((tex[:m.start()], tex[m.end():j - 1], tex[m.start():j]))
     return out
+
+
+QTY_BOX = re.compile(r"^\\\[\s*\\boxed\s*\{(.*)\}\s*\\\]$", re.S)
+
+
+def qty_box(display):
+    """v11 第 114 条：单独一行、整行只有一个框、框里写了「量 = 结果」（等号左边有东西），也算并列结果的合格写法，不要求 \\text{标签：}。"""
+    m = QTY_BOX.match(display.strip())
+    if not m or len(BOXED.findall(display)) != 1:
+        return False
+    inner = CASES.sub("", m.group(1))
+    eq = BOX_EQ.search(inner)
+    return bool(eq) and bool(inner[:eq.start()].strip())
 
 
 def box_problems(steps):
@@ -385,7 +401,8 @@ def check(q, ins, outs, rdir):
                     cur = {"label": h.label if h else "", "n": 0, "bad": 0}
                     qs_.append(cur)
                 cur["n"] += len(BOXED.findall(x))
-                cur["bad"] += sum(1 for d in DISPLAY_RE.findall(x) if BOXED.search(d) and not PARALLEL_BOX.match(d))
+                cur["bad"] += sum(1 for d in DISPLAY_RE.findall(x)
+                                  if BOXED.search(d) and not PARALLEL_BOX.match(d) and not qty_box(d))
                 cur["bad"] += len(BOXED.findall(INLINE_RE.sub("", DISPLAY_RE.sub("", x)))) + sum(
                     len(BOXED.findall(d)) for d in INLINE_RE.findall(x))   # 框写在行内公式里
             for k, g in enumerate(qs_, 1):
