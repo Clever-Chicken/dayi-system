@@ -1,15 +1,19 @@
-"""两轮回放的对照（会话 7 第二步：s6b 对 s7）。只读 runs/，不改别的统计文件。
+"""两轮回放的对照（会话 7 第二步：s6b 对 s7；会话 8：s7 对 s8）。只读 runs/，不改别的统计文件。
 
     python3 -I 群聊/回放/compare.py --old s6b --new s7 [--out 群聊/回放/回放-s7-对照.md]
+    python3 -I 群聊/回放/compare.py --old s7 --new s8 --out 群聊/回放/回放-s8-对照.md
+
+只比两轮都跑了的题：新一轮只重跑了一部分（s8 是 22 道）时，旧一轮按新一轮的题筛（会话 8 加）。
 
 每轮读 runs/<train|test>-<轮名>/ 下的 meta.json、reply.txt、render/report.json，再用 machine_check.py 的 check() 按现行规则
 （v7）重查一遍模型原样回复。列：
 - 图的张数；带图、不带图的卡片整段用时和输出 token；超 4 分钟的轮；
-- 黑框：每问是不是恰好一个（第 76 条）；
+- 黑框：每问框一个，并列结果各占一行、行首写标签、各框一个（第 76、89 条）；
 - 编号那 10 道：第 1 条的组头、卡片小标题、机检里和编号有关的条目（第 77 条）；
 - 写法表违规（第 78 条，原样回复上查）、卡片里的 0_±（第 79 条）；
 - test-25 画没画 f(t)；
 - 渲染器第一步加的图自动修、Unicode 兜底在这一轮回复上生效了几次（report.json 的 figures[].autofix、unicode_fixes）。
+- 逐题表（会话 8 加）：每题第 1 条的字数和行数、出没出卡片、图、框、整段用时，和新一轮这题的机检条目；按决策第 98 条「看什么」分组。
 旧一轮的 report.json 是旧渲染器出的，没有后两项；s6b 用新渲染器重渲染的数在 群聊/render/会话7/README.md。
 """
 import argparse, json, re, statistics, sys, tempfile
@@ -22,6 +26,16 @@ import machine_check as mc  # noqa: E402
 
 NUMBERED = ["test-19", "test-21", "sim-01", "train-03", "train-23", "sim-02", "train-04", "train-32", "test-03", "test-28"]
 NUM_KEYS = ("两问没用", "框：", "题号小标题", "卡片没有小标题", "组内有 1. 2.")
+# 决策第 98 条：会话 8 重跑的 21 道各看什么；test-05 是会话 8 补的「一问有几个并列结果」
+FOCUS = {
+    "该画的画了没有": ["test-08", "train-17", "test-26"],
+    "原来画了的有没有退步": ["train-07", "sim-01", "test-25"],
+    "并列结果的框": ["test-06", "test-05"],
+    "用时": ["test-21", "test-28"],
+    "分组和编号": ["train-14", "train-18", "train-04", "train-32", "sim-02"],
+    "没图的卡片，防止多画": ["train-08", "test-01", "test-11", "test-18"],
+    "只发纯文字，门槛别被带动": ["train-12", "test-23", "train-01"],
+}
 
 
 def sets():
@@ -33,12 +47,21 @@ def sets():
     return qs
 
 
-def load(tag, qs, rawdir):
+def run_ids(tag):
+    ids = []
+    for part in ("train", "test"):
+        ids += json.loads((HERE / "runs" / f"{part}-{tag}" / "run.json").read_text(encoding="utf-8"))["ids"]
+    return ids
+
+
+def load(tag, qs, rawdir, only=None):
     rows = []
     for part in ("train", "test"):
         d = HERE / "runs" / f"{part}-{tag}"
         run = json.loads((d / "run.json").read_text(encoding="utf-8"))
         for qid in run["ids"]:
+            if only is not None and qid not in only:
+                continue
             f = d / qid / "meta.json"
             if not f.exists():
                 rows.append({"id": qid, "missing": True})
@@ -108,6 +131,19 @@ def heads_of(t):
     return g, hs
 
 
+def cell(t):
+    """逐题表一格：第 1 条字/行、卡片和图、框、整段用时。"""
+    copy, steps, _ = mc.split_reply(t["reply"])
+    cl = [l for l in copy.splitlines() if l.strip()]
+    r = t["render"]
+    card = "无卡片" if steps is None else ("卡片·" + ("、".join(r.get("fig_templates") or []) or "无图"))
+    body = "\n".join(steps or [])
+    nb = len(mc.BOXED.findall(body))
+    labeled = sum(1 for d in mc.DISPLAY_RE.findall(body) if mc.PARALLEL_BOX.match(d))
+    box = "—" if steps is None else (f"{nb}（标签 {labeled}）" if labeled else str(nb))
+    return {"len": f"{mc.nows(copy)}/{len(cl)}", "card": card, "box": box, "sec": str(t.get("total_s", "—"))}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--old", default="s6b")
@@ -116,13 +152,15 @@ def main():
     a = ap.parse_args()
     qs = sets()
     raw = Path(tempfile.mkdtemp(prefix="compare-"))
-    old, new = load(a.old, qs, raw), load(a.new, qs, raw)
+    common = set(run_ids(a.new)) & set(run_ids(a.old))
+    old, new = load(a.old, qs, raw, common), load(a.new, qs, raw, common)
     so, sn = summary(old), summary(new)
     by_o = {m["id"]: m for m in old if not m.get("missing")}
     by_n = {m["id"]: m for m in new if not m.get("missing")}
     O, N = a.old, a.new
     out = [f"# 回放对照：{O} → {N}", "",
-           f"脚本 `compare.py`。两轮都是训练集 40 道加旧测试集 30 道（71 轮），Sonnet 5.5、xhigh、并发 6。机检按现行规则（`machine_check.py` v7）"
+           f"脚本 `compare.py`。比两轮都跑了的 {len(by_n)} 道（{sum(len(m['turns']) for m in new if not m.get('missing'))} 轮），Sonnet 5.5、xhigh。"
+           "机检按现行规则（`machine_check.py`）"
            "在模型原样回复上重查，所以 {O} 的条目数和它当时的 `回放-*-{O}.md` 不一样。".replace("{O}", O), "",
            "## 总表", "",
            f"| 项 | {O} | {N} |", "|---|---|---|",
@@ -133,24 +171,24 @@ def main():
            f"| 整段用时中位 / 最长（秒） | {so['t_all']} / {so['t_max']} | {sn['t_all']} / {sn['t_max']} |",
            f"| 超 4 分钟 | {len(so['over4'])} | {len(sn['over4'])} |",
            f"| 严格格式不对 | {len(so['fmt_bad'])} | {len(sn['fmt_bad'])} |",
-           f"| 黑框不是每问一个的卡片（共几张卡片） | {len(so['box_bad'])}（{so['box_cards']}） | {len(sn['box_bad'])}（{sn['box_cards']}） |",
+           f"| 框不对的卡片（每问一个，并列结果各框一个；共几张卡片） | {len(so['box_bad'])}（{so['box_cards']}） | {len(sn['box_bad'])}（{sn['box_cards']}） |",
            f"| 写法表违规（第 1 条，原样回复） | {len(so['table'])} | {len(sn['table'])} |",
            f"| 卡片里 0 的左右极限写成下标 | {len(so['subzero'])} | {len(sn['subzero'])} |",
            f"| 图自动修（试了 / 留下新图） | {len(so['autofix'])} / {sum(1 for *_, x in so['autofix'] if x.get('kept'))} | {len(sn['autofix'])} / {sum(1 for *_, x in sn['autofix'] if x.get('kept'))} |",
            f"| Unicode 兜底改的行（轮） | {len(so['ufix'])}（{so['ufix_turns']}） | {len(sn['ufix'])}（{sn['ufix_turns']}） |",
-           f"| 机检条目合计（v7 规则） | {so['mech']} | {sn['mech']} |",
+           f"| 机检条目合计（现行规则） | {so['mech']} | {sn['mech']} |",
            f"| 标价费用（美元） | {so['cost']} | {sn['cost']} |", ""]
-    if not so["autofix"] and not so["ufix"]:
+    if O == "s6b" and not so["autofix"] and not so["ufix"]:
         out += [f"{O} 的 report.json 是旧渲染器出的，没有图自动修和兜底转写；用新渲染器重渲染 {O} 是：图自动修试 6 张、留下 6 张，"
                 "兜底转写改 10 轮 16 行（`群聊/render/会话7/README.md`）。", ""]
     out += ["超 4 分钟：", ""] + [f"- {N}：{x}" for x in sn["over4"]] + [f"- {O}：{x}" for x in so["over4"]] + (["- 都没有"] if not sn["over4"] and not so["over4"] else []) + [""]
 
-    out += ["## 黑框不是每问一个的", ""]
+    out += ["## 框不对的", ""]
     for tag, s in ((N, sn), (O, so)):
         out += [f"{tag}：", ""] + [f"- {q} 第 {i} 轮：{'；'.join(p)}" for q, i, p in s["box_bad"]] + (["- 无"] if not s["box_bad"] else []) + [""]
 
-    out += ["## 编号那 10 道", "", f"| 题 | {O} 第 1 条组头 | {O} 卡片小标题 | {N} 第 1 条组头 | {N} 卡片小标题 | {N} 编号相关机检 |", "|---|---|---|---|---|---|"]
-    for qid in NUMBERED:
+    out += [f"## 编号那几道", "", f"| 题 | {O} 第 1 条组头 | {O} 卡片小标题 | {N} 第 1 条组头 | {N} 卡片小标题 | {N} 编号相关机检 |", "|---|---|---|---|---|---|"]
+    for qid in [x for x in NUMBERED if x in by_n]:
         cells = []
         for by in (by_o, by_n):
             m = by.get(qid)
@@ -189,6 +227,26 @@ def main():
     out += [f"- {q} 第 {i} 轮 图自动修：{'留下新图' if x.get('kept') else '没留'}，{x.get('changes') or x.get('why') or ''}" for q, i, x in sn["autofix"]] or ["- 图自动修：没触发"]
     out += [f"- {q} 第 {i} 轮 兜底：{u.get('before')} → {u.get('after')}" for q, i, u in sn["ufix"]] or ["- 兜底转写：没触发"]
     out += [""]
+
+    out += ["## 逐题", "", "字/行是第 1 条（兜底转写前的原样回复）；框写个数，带标签的并列框写成「2（标签）」；用时是整段（模型写完加 Mac 渲染）。", ""]
+    seen = set()
+    for what, ids in list(FOCUS.items()) + [("其他", sorted(set(by_n) - {x for v in FOCUS.values() for x in v}))]:
+        ids = [x for x in ids if x in by_n]
+        if not ids:
+            continue
+        out += [f"### {what}", "", f"| 题 | {O} 字/行 | {N} 字/行 | {O} 卡片·图 | {N} 卡片·图 | {O} 框 | {N} 框 | {O} 秒 | {N} 秒 | {N} 机检 |",
+                "|---|---|---|---|---|---|---|---|---|---|"]
+        for qid in ids:
+            seen.add(qid)
+            cells = []
+            for by in (by_o, by_n):
+                m = by.get(qid)
+                cells.append([cell(t) for t in m["turns"]] if m else None)
+            def col(k):
+                return [" / ".join(c[k] for c in cs) if cs else "没跑" for cs in cells]
+            mech = "；".join(p for t in by_n[qid]["turns"] for p in t["mech"]).replace("|", "｜") or "无"
+            out.append(f"| {qid} | " + " | ".join(col("len") + col("card") + col("box") + col("sec")) + f" | {mech} |")
+        out += [""]
 
     out += ["## 带图的轮", ""]
     for tag, rows in ((O, old), (N, new)):

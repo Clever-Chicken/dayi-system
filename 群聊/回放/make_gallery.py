@@ -1,10 +1,12 @@
-"""会话 6、7 的本地图集：改版前后并排，给用户看（决策第 67、81 条）。
+"""会话 6、7、8 的本地图集：改版前后并排，给用户看（决策第 67、81、98 条）。
 
     python3 -I 群聊/回放/make_gallery.py [--train train-s6b] [--test test-s6b]   → 群聊/回放/图集-会话6.html
     python3 -I 群聊/回放/make_gallery.py --train train-s7 --test test-s7         → 群聊/回放/图集-会话7.html（改前 = s6b）
 
 会话 7 起：--train 是 train-s7 时，页名、标题按「会话7」，改前那栏换成会话 6 图集那一轮（--before s6b，即 train-s6b、test-s6b），
 每题一份；也可以用 --name、--before 自己指定。不给 --before 时照会话 6 的口径（下面这段）。
+会话 8：--train train-s8 --test test-s8 → 图集-会话8.html，改前 = s7。新一轮只重跑了一部分题时（run.json 的 ids），
+页面只放这些题，按 compare.py 的 FOCUS（决策第 98 条「看什么」）分组排，标题旁写这题看什么；改前那栏加整段用时。
 
 每道题一行：学生原话和题图；改前的回复（测试集取用户打了档的那份，没打的两份都放；训练集取 3931c6dc 那一轮 train-s3a、train-s3b）；
 改后的文字和卡片、用时、机检问题。用户批注过的题排前面，然后是旧测试集其余的题，最后是训练集。
@@ -20,7 +22,10 @@ sys.path.insert(0, str(ROOT / "群聊/题集/机检"))
 import machine_check as mc  # noqa: E402
 
 BEFORE_TRAIN = ("train-s3a", "train-s3b")   # 3931c6dc 定稿那一轮，40 道分两批跑的
-SESSIONS = {"train-s6b": ("会话6", None), "train-s7": ("会话7", "s6b")}   # --train → (页名, 改前那一轮)
+SESSIONS = {"train-s6b": ("会话6", None), "train-s7": ("会话7", "s6b"), "train-s8": ("会话8", "s7")}   # --train → (页名, 改前那一轮)
+BEFORE_NOTE = {"s6b": "会话 6 图集那一轮", "s7": "会话 7 图集那一轮"}
+sys.path.insert(0, str(HERE))
+from compare import FOCUS  # noqa: E402
 
 
 def load_sets():
@@ -95,6 +100,15 @@ def main():
     train_ids = [q for q in qs if not q.startswith("test-")]
     noted = [q for q in test_ids if (scores.get(q) or {}).get("note")]
     order = noted + [q for q in test_ids if q not in noted] + train_ids
+    focus_of = {}
+    ran = set()
+    for lab in (a.train, a.test):
+        f = HERE / "runs" / lab / "run.json"
+        if f.exists():
+            ran |= set(json.loads(f.read_text(encoding="utf-8"))["ids"])
+    if ran and len(ran) < len(qs):   # 只重跑了一部分：只放这些题，按「看什么」分组
+        focus_of = {x: what for what, ids in FOCUS.items() for x in ids}
+        order = [x for ids in FOCUS.values() for x in ids if x in ran] + sorted(ran - set(focus_of))
 
     rows, stats = [], {"n": 0, "turns": 0, "over4": [], "over5": [], "bad_parse": [], "cards": 0, "text_only": 0,
                        "total": [], "text": [], "cost": 0.0, "mech": 0, "missing": [], "figs": 0, "fig_turns": 0}
@@ -108,8 +122,8 @@ def main():
             lab = f"{'test' if qid.startswith('test-') else 'train'}-{a.before}"
             mb = meta(lab, qid)
             if mb:
-                befores += [(f"改前 · sonnet-5-5 · {lab}（会话 6 图集那一轮）· 第 {i} 轮", turn_view(lab, qid, i, t))
-                            for i, t in enumerate(mb["turns"], 1)]
+                befores += [(f"改前 · sonnet-5-5 · {lab}（{BEFORE_NOTE.get(a.before, a.before)}）· 第 {i} 轮 · 整段 {t.get('total_s')} 秒",
+                             turn_view(lab, qid, i, t)) for i, t in enumerate(mb["turns"], 1)]
         elif qid.startswith("test-"):
             sc = scores.get(qid) or {}
             sides = [s for s in "AB" if (sc.get(s) or {}).get("grade")] or ["A", "B"]
@@ -184,7 +198,7 @@ def main():
                               + (f'<details class="mech"><summary>机检 {len(v["mech"])} 条</summary><ul>{mech}</ul></details>' if mech else
                                  '<div class="muted">机检 0 条</div>'))
         rows.append(f'''<section id="{esc(qid)}">
-<h2>{esc(qid)} <span class="intent">{esc(q["intent"])}</span> {"".join(flags)}<span class="muted"> {esc(q.get("title", ""))}</span></h2>
+<h2>{esc(qid)} <span class="intent">{esc(q["intent"])}</span>{f' <span class="focus">看：{esc(focus_of[qid])}</span>' if qid in focus_of else ""} {"".join(flags)}<span class="muted"> {esc(q.get("title", ""))}</span></h2>
 {(f'<details class="note"><summary><b>你的批注</b>（较长，点开看）</summary><pre>{esc(note)}</pre></details>' if len(note) > 200
    else f'<div class="note"><b>你的批注</b><pre>{esc(note)}</pre></div>') if note else ""}
 <div class="grid">
@@ -229,13 +243,14 @@ img.card{{width:375px;max-width:100%;border:1px solid var(--cloud);border-radius
 .rh{{font-size:12px;color:#fff;background:var(--sea);border-radius:4px;padding:2px 8px;display:inline-block;margin-top:8px}}
 .col:nth-child(3) .rh{{background:var(--coral)}}
 .intent{{font-size:12px;background:var(--cloud);border-radius:4px;padding:1px 6px;font-weight:400}}
+.focus{{font-size:12px;background:#e8f0e0;border-radius:4px;padding:1px 6px;font-weight:400}}
 .flag{{font-size:12px;background:var(--coral);color:#fff;border-radius:4px;padding:1px 6px;margin-left:6px;font-weight:400}}
 .note{{background:#fff6e8;border:1px solid #f3d9a6;border-radius:6px;padding:6px 10px;margin-bottom:8px}}
 .muted{{color:#999;font-size:12px}} .bad{{color:var(--coral)}}
 details.mech{{font-size:12px;margin-top:4px}}
 </style></head><body>
 <header><h1>{a.name} 改版图集：改前 / 改后</h1>
-<div class="muted">只在本机看（有学生照片和昵称）。左：学生原话和题图；中：{('改前的回复：' + a.before + '，会话 6 图集里的那一份') if a.before else '改前的回复（测试集是你打了档的那份）'}；右：改后的第 1 条文字和卡片、用时、机检。你批注过的题排在最前。</div>
+<div class="muted">只在本机看（有学生照片和昵称）。左：学生原话和题图；中：{('改前的回复：' + a.before + '，' + BEFORE_NOTE.get(a.before, a.before) + '的那一份') if a.before else '改前的回复（测试集是你打了档的那份）'}；右：改后的第 1 条文字和卡片、用时、机检。你批注过的题排在最前。</div>
 {summary}<div class="toc">{toc}</div></header>
 {"".join(rows)}
 </body></html>"""

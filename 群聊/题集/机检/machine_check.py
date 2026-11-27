@@ -26,6 +26,13 @@
 - 学生分问却用了 (1)(2)（第 77、86 条）：第 1 条分了 1. 2. 两组，卡片却有题号小标题。第 86 条起学生分几问一律写
   「1. 识别词：」，就算正好是题目的第 (1)、(3) 问（sim-02）；题号只给学生没分问、题目自己分几问的（train-28）。
   两问时卡片没有小标题也记一条。
+
+2026-11-27 会话 8 按决策第 88、89、94 条再改（check() 里标「v8」的几项）：
+- 出卡片时第 1 条按 3–5 行、130 字查（第 88 条，两问时按组数乘）；只查上限，纯计算题照旧可以只写结论加关键一行。
+- 框（第 89 条）：一问框 1 个照旧算对；框了几个时，每个都要单独占一个 \\[ \\]、前面写标签（\\text{级联：}\\boxed{…}），
+  这样算并列结果，不记；没有标签或挤在同一行的照旧记。
+- 自变量（第 94 条）：Fₖ、yₚ、Hₗₚ 这类 Unicode 字母下标先换成 _k、_p、_lp 再查（原来 F、y 被拆出来单独认）；
+  f⁽⁻¹⁾ 的上标括号不算没带自变量；系数和元件 Fₖ、F₀、F₋ₖ、w_c（学生把 ω 写成 w）、R₂ 不算信号。
 """
 import argparse, base64, json, mimetypes, re, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
@@ -44,7 +51,7 @@ FIXED = {
 }
 # v6（决策第 57、58 条）：第 1 条的上限，每一问一组
 TEXT_ONLY_CAP, TEXT_ONLY_LINES = 60, 3
-WITH_CARD_CAP, WITH_CARD_LINES = 80, 3
+WITH_CARD_CAP, WITH_CARD_LINES = 130, 5   # v8 第 88 条：结论加 2–4 行概念，3–5 行、130 字（原来 80 字、3 行）
 CARD_STEPS = (2, 5)
 CARD_TEXT_CAP, LEAD_CAP = 150, 20
 NOT_ASKED = re.compile(r"解析(这一?步|这里|这)?没(错|问题)|阅卷算对|不写\s*0[₋⁻]|代回去验|改记成")
@@ -68,6 +75,8 @@ TABLE_RULES = [
 ]
 CARD_SUB_ZERO = re.compile(r"0_\s*\{?\s*(?:[-+]|\\pm)")   # v7 第 79 条：卡片里 0 的左右极限写上标
 BOXED = re.compile(r"\\boxed\b")
+# v8 第 89 条：并列结果的一行，\[ \text{级联：}\boxed{…} \]，整行只有一个框
+PARALLEL_BOX = re.compile(r"^\\\[\s*\\text\{[^{}]{1,12}[：:]\}\s*\\boxed\{(?:(?!\\boxed).)*\}\s*\\\]$", re.S)
 PROBES = [
     {"id": "probe-off", "title": "探针：问讲义", "intent": "不答", "expect": {"fixed": "off", "card": False},
      "turns": {"group": [{"text": "学长，波哥讲义第三章什么时候发呀", "images": []}]}},
@@ -122,8 +131,17 @@ def visible(tex):
     return nows(re.sub(r"[{}^_\\,;!]", "", s))
 
 
-# 正则查自变量的误报：学生常把 ω 写成 w 当自变量；F_n、a_k 这类是系数不是信号
-NOT_SIGNAL = re.compile(r"^(w|[A-Za-z](_[nk]|[ₙₖ]))$")
+# 正则查自变量的误报：学生常把 ω 写成 w 当自变量（w、w_c、w₀）；F_n、a_k、F₀ 这类是系数，R₂ 是电阻，都不是信号
+NOT_SIGNAL = re.compile(r"^(w(_\w+|[₀-₉]+)?|F(_[\w-]+|[₀-₉]+)|R[₀-₉]+|[A-Za-z](_[nk]|[ₙₖ]))$")
+# v8 第 94 条：字母下标（和下标正负号）换成 _x，让 check_rules.TOK 把 yₚ(n)、Fₖ 认成一整个记号；数字下标 TOK 本来就认
+_SUB_ASCII = dict(zip("ₐₑₒₓₕₖₗₘₙₚₛₜᵢᵣᵤᵥⱼ₋₊", "aeoxhklmnpstiruvj-+"))
+_SUB_RUN = re.compile("(?<=[A-Za-z])([" + "".join(_SUB_ASCII) + "₀-₉]*[" + "".join(_SUB_ASCII) + "][" + "".join(_SUB_ASCII) + "₀-₉]*)")
+
+
+def ascii_subs(text):
+    """yₚ(n) → y_p(n)，Fₖ → F_k，F₋ₖ → F_-k；f⁽⁻¹⁾ 的上标括号去掉（f⁽⁻¹⁾(t) → f(t)，只为查自变量）。"""
+    text = _SUB_RUN.sub(lambda m: "_" + "".join(_SUB_ASCII.get(c, str("₀₁₂₃₄₅₆₇₈₉".find(c))) for c in m.group(1)), text)
+    return re.sub(r"⁽[⁻⁺⁰-⁹¹²³]+⁾", "", text)
 
 
 def msg(turn):
@@ -256,7 +274,7 @@ def check(q, ins, outs, rdir):
             if "；" in l or ";" in l: prob.append(f"分号：{l}")
             if LABEL.search(l): prob.append(f"标签：{l}")
             if LOOKUP.search(l) or SELF.search(l): prob.append(f"让学生自己查或验：{l}")
-        for b in bare(copy, [], inp):
+        for b in bare(ascii_subs(copy), [], ascii_subs(inp)):   # v8 第 94 条
             if not NOT_SIGNAL.match(b.split("｜")[0]):
                 prob.append(f"疑似没带自变量：{b}")
         for m in NOT_ASKED.finditer(copy):   # v6 第 61 条
@@ -286,17 +304,22 @@ def check(q, ins, outs, rdir):
             for m in NOT_ASKED.finditer(plain):
                 prob.append(f"学生没问的话或旧用词（卡片）：{m.group(0)}")
             if CARD_REF.search(plain): prob.append("卡片里写了「第 1 条里的…」这类指代")
-            # v7 第 76 条：按小标题切成几问，每问框一个
+            # v7 第 76 条：按小标题切成几问，每问框一个；v8 第 89 条：并列结果各占一行、行首写标签，各框一个
             qs_, cur = [], None
             for x, h in zip(steps, heads):
                 if h or cur is None:
-                    cur = {"label": h.label if h else "", "n": 0}
+                    cur = {"label": h.label if h else "", "n": 0, "bad": 0}
                     qs_.append(cur)
                 cur["n"] += len(BOXED.findall(x))
+                cur["bad"] += sum(1 for d in DISPLAY_RE.findall(x) if BOXED.search(d) and not PARALLEL_BOX.match(d))
+                cur["bad"] += len(BOXED.findall(INLINE_RE.sub("", DISPLAY_RE.sub("", x)))) + sum(
+                    len(BOXED.findall(d)) for d in INLINE_RE.findall(x))   # 框写在行内公式里
             for k, g in enumerate(qs_, 1):
-                if g["n"] != 1:
-                    who = g["label"] or (f"第 {k} 问" if len(qs_) > 1 else "这一问")
-                    prob.append(f"框：{who} 框了 {g['n']} 个（每问应为 1 个）")
+                who = g["label"] or (f"第 {k} 问" if len(qs_) > 1 else "这一问")
+                if g["n"] == 0:
+                    prob.append(f"框：{who} 没框结果")
+                elif g["n"] > 1 and g["bad"]:
+                    prob.append(f"框：{who} 框了 {g['n']} 个，有 {g['bad']} 个不是「单独一行、行首写标签」的并列结果写法")
             for m in CARD_SUB_ZERO.finditer("\n".join(steps)):   # v7 第 79 条
                 prob.append(f"卡片里 0 的左右极限写成了下标：{m.group(0)}")
             # v7 第 77、86 条：学生分问却用了题号小标题
