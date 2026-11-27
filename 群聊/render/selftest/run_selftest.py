@@ -15,6 +15,9 @@
 4. 正常输入：写法说明.md 里的例子都编得出；格式解析的几种写法认得对。
 5. 排版（会话 5 补修加的）：超宽公式缩小字号后放得下、缩到下限还超的记进 formula_fit；公式后的标点接进公式最后一段；
    行内 \\dfrac 按 \\tfrac 排。
+6. 会话 7 加的：配色和标题行的 DOM（没有「结论怎么来的」和水印、右上角楷体加载上了）；两种小标题（「(1) 」要带空格、「1. 识别词：」）；
+   \\boxed 没有 KaTeX 错误、超宽时照样缩；unicode_fix 的各种写法；图的自动修（改 \\examaxis 的纯函数到处都跑，
+   编译后重查要 pymupdf，没装就记「跳过」，不算不过）。
 退出码：全过 0，有不过的 1。
 """
 from __future__ import annotations
@@ -36,9 +39,11 @@ HERE = Path(__file__).resolve().parent
 RENDER = HERE.parent
 sys.path.insert(0, str(RENDER))
 import card  # noqa: E402
+import figure_fix  # noqa: E402
 import render_tikz  # noqa: E402
 import reply_format  # noqa: E402
 import texfilter  # noqa: E402
+import unicode_fix  # noqa: E402
 
 try:
     import pymupdf
@@ -247,12 +252,152 @@ def run_layout() -> list[dict]:
     same = bool(inner(d1) and inner(d2)) and inner(d1).group(0) == inner(d2).group(0) == inner(d3).group(0)
     dd = _dom(["单独一行\\[\\dfrac{1}{2}\\]"])
     rows.append({"name": "行内 \\dfrac 按 \\tfrac 排、单独一行不变", "ok": same and re.search(r'data-tex="', dd) is None and "mfrac" in dd and "reset-size6 size3" not in dd})
-    # 会话 6：没有圆圈编号；步骤开头的 (1)、（2） 排成分问小标题，正文里不再留编号；(12) 这类不是分问编号，原样留着
-    dom = _dom(["(1) 方程两边取 z 变换\\[Y(z)=X(z)\\]", "则有\\[H(z)=1\\]", "（2）极点为\\[z=0.5\\]", "(12) 不是编号"])
+    # 会话 6：没有圆圈编号；会话 7：「(1) 」要带空格才是题号小标题，「1. 识别词：」是学生的第几问，两种都排成紫色加粗的 .pn；
+    # 「(5)说明」「（2）极点」不带空格、「(12)」「1. 先求…，再看：」都不是小标题，原样留在正文里
+    dom = _dom(["(1) 方程两边取 z 变换\\[Y(z)=X(z)\\]", "则有\\[H(z)=1\\]", "（2） 极点为\\[z=0.5\\]", "(12) 不是编号",
+                "(5)说明是右边信号", "（3）极点不算", "1. H(z)：后一个等号不对", "1. 先求 X(z)，再看：", "2. \\(h(n)\\)：因果系统"])
     body = dom[dom.find("<body"):]
-    pns = re.findall(r'<span class="pn">\(([0-9])\)</span>', body)
-    rows.append({"name": "分问编号排成小标题、没有圆圈编号", "ok": pns == ["1", "2"] and body.count('<li class="part">') == 2
-                 and 'class="num"' not in body and "（2）" not in body and "(12) 不是编号" in body, "pns": pns})
+    pns = re.findall(r'<span class="pn(?: ask)?">(.*?)</span>(?=[^<]*?<|$)', body, re.S)
+    plain = [re.sub(r"<[^>]+>", "", x) for x in re.findall(r'<span class="pn(?: ask)?">((?:(?!</li>).)*?)：?</span>', body, re.S)]
+    asks = body.count('<span class="pn ask">')
+    rows.append({"name": "两种小标题：(1) 带空格、1. 识别词：；(5)说明 不算", "ok": body.count('<li class="part">') == 4 and asks == 2
+                 and '<span class="pn">(1)</span>' in body and '<span class="pn">(2)</span>' in body
+                 and "1. H(z)：</span>" in body and "(5)说明是右边信号" in body and "（3）极点不算" in body
+                 and "(12) 不是编号" in body and "1. 先求 X(z)，再看：" in body and 'class="num"' not in body,
+                 "pns": [re.sub(r"<[^>]+>", "", x)[:20] for x in pns][:6]})
+    return rows
+
+
+def run_style() -> list[dict]:
+    """会话 7（决策第 70–72 条）：配色、标题行、\\boxed。"""
+    rows = []
+    st = card.STYLE
+    colors = all(c in st for c in ("--ink:#000", "--red:#EE0000", "--purple:#7030A0")) and "#3F3E5A" not in st and "#8093B4" not in st
+    fig = re.search(r"\.fig\{[^}]*\}", st)
+    rows.append({"name": "配色：正文黑、红竖条和标签、紫小标题、图框白底浅灰边", "ok": colors and bool(fig) and "background:#fff" in fig.group(0)
+                 and "border:1px solid var(--line)" in fig.group(0) and "border-left:4px solid var(--red)" in st
+                 and "background:var(--red)" in st and re.search(r"\.pn\{[^}]*font-weight:700;color:var\(--purple\)", st) is not None
+                 and "font-size:15px" in re.search(r"\.head \.tag\{[^}]*\}", st).group(0)
+                 and "font:15px/1.7" in st})
+    dom = _dom(["(1) 先看\\[\\boxed{H(z)=\\frac{z}{z^2-5z+6}}\\]", "行内 \\(\\boxed{x=1}\\) 也行",
+                "超宽的\\[\\boxed{y(t)=" + "+".join(f"{k}x_{k}(t-{k})" for k in range(1, 5)) + "}\\]"])
+    body = dom[dom.find("<body"):]
+    head = re.search(r'<div class="head">(.*?)</div>', body, re.S)
+    brand = re.search(r'data-brand="([a-z]+)"', body)
+    rows.append({"name": "标题行：补充讲解标签 + 右上角楷体通信考研波哥，没有「结论怎么来的」和水印",
+                 "ok": bool(head) and head.group(1) == '<span class="tag">补充讲解</span><span class="brand">通信考研波哥</span>'
+                 and "结论怎么来的" not in body and 'class="wm"' not in body and bool(brand) and brand.group(1) == "loaded",
+                 "brand_font": brand.group(1) if brand else None})
+    errs = re.search(r'data-errors="([^"]*)"', body)
+    errs = json.loads(html.unescape(errs.group(1))) if errs else ["没读到 data-errors"]
+    fit = _fit(dom)
+    boxes = body.count("stretchy fbox")
+    rows.append({"name": "\\boxed 没有 KaTeX 错误、1px 黑框、超宽的照样缩", "ok": not errs and boxes == 3
+                 and ".katex .fbox{border-width:1px!important;border-color:#000!important}" in st
+                 and len(fit) == 1 and fit[0]["tex"].startswith("\\boxed{y(t)") and fit[0]["scale"] < 1 and fit[0]["over_px"] <= 1,
+                 "errors": errs, "fit": fit})
+    return rows
+
+
+UNICODE_CASES = [
+    ("R(ω) = ½F(ω)", "R(ω) = (1/2)F(ω)"),
+    ("变换为 (½A)/(1−½z⁻¹)", "变换为 ((1/2)A)/(1−(1/2)z⁻¹)"),
+    ("斜率 ½，0<w<2 斜率 −½", "斜率 1/2，0<w<2 斜率 −1/2"),
+    ("特征根是 ½（二重）和 ⅓", "特征根是 1/2（二重）和 1/3"),
+    ("剩 ½ r_L(t)cos(10⁴t)", "剩 (1/2) r_L(t)cos(10⁴t)"),
+    ("h(k) = (2k−1)(−½)ᵏ⁻¹ε(k−1)", "h(k) = (2k−1)(−1/2)ᵏ⁻¹ε(k−1)"),
+    ("Fₙ = ½[ j(−1)ⁿ ]，¼(e²−1)²，¾ 和 ⅛", "Fₙ = (1/2)[ j(−1)ⁿ ]，(1/4)(e²−1)²，3/4 和 1/8"),
+    ("½ⁿu(n)，a/½，e^(−½t)，⅔ 是", "(1/2)ⁿu(n)，a/(1/2)，e^(−(1/2)t)，2/3 是"),
+    ("3½ 倍不转", "3½ 倍不转"),
+    ("i≠j：∫₀¹ φ_i(t)φ_j(t)dt = 0", "i≠j：∫[0→1] φ_i(t)φ_j(t)dt = 0"),
+    ("∫₀^∞ e⁻ᵗdt，∫₀^{+∞} f，∫_(a)^(b) g，∫_{a}^{b} h", "∫[0→∞] e⁻ᵗdt，∫[0→+∞] f，∫[a→b] g，∫[a→b] h"),
+    ("∫₀₋^∞ y，∫_{0_-}^{t} x，∫₋₁¹ z", "∫[0⁻→∞] y，∫[0⁻→t] x，∫[−1→1] z"),
+    ("∫e(x)h(t−x)dx，∫ f(τ)dτ，∫_C f", "∫e(x)h(t−x)dx，∫ f(τ)dτ，∫_C f"),
+    ("t=0₋ 时 y(0₋)=1，y(0₊)=2，10₋ 不动", "t=0⁻ 时 y(0⁻)=1，y(0⁺)=2，10₋ 不动"),
+    ("Σ x(n)z⁻ⁿ，lim s→∞，y_zs(t)，ωₛ 都不动", "Σ x(n)z⁻ⁿ，lim s→∞，y_zs(t)，ωₛ 都不动"),
+]
+
+
+def run_unicode() -> list[dict]:
+    rows = []
+    for src, want in UNICODE_CASES:
+        got, changes = unicode_fix.fix_text(src)
+        again, more = unicode_fix.fix_text(got)
+        rows.append({"name": src, "ok": got == want and again == got and not [c for c in more if c["after"] != c["before"]],
+                     "got": got, "want": want})
+    got, changes = unicode_fix.fix_text("第一行 ½F\n第二行不动\n∫₀¹ x")
+    rows.append({"name": "多行：只记改了的行，行号从 1 数", "ok": [c["line"] for c in changes] == [1, 3]
+                 and changes[0]["after"] == "第一行 (1/2)F", "changes": changes})
+    return rows
+
+
+FIX_FIGS = {   # 会话 6 s6b 里检查报过这两类的图（test-25 轴名、train-07 横轴左端），原样拿来
+    "轴名": ("waveform", r"""\begin{tikzpicture}[x=1.05cm, y=1.2cm]
+  \examaxis{-1.4}{5.9}{-1.7}{1.6}{$t$}{$f(t)$}
+  \draw[inkwave] plot coordinates {(-1.4,0) (-1,0) (-1,1) (1,1) (1,0) (3,0) (3,1) (5,1) (5,0) (5.8,0)};
+  \draw[inkdash, domain=-1.4:5.8, samples=120] plot (\x, {cos(\x*90)});
+  \node[numlbl, below right] at (-1,0) {$-1$};
+  \node[numlbl, below left] at (1,0) {$1$};
+  \node[numlbl, below right] at (3,0) {$3$};
+  \node[numlbl, below] at (4,0) {$4$};
+  \node[numlbl, below left] at (5,0) {$5$};
+  \node[numlbl, above left, yshift=1pt] at (0,1) {$1$};
+  \node[numlbl, left] at (0,-1) {$-1$};
+  \node[numlbl, below=3pt] at (2,-1) {$\cos(0.5\pi t)$};
+\end{tikzpicture}"""),
+    "横轴两端": ("sequence", r"""\begin{tikzpicture}[x=0.9cm, y=0.55cm]
+  \examaxis{-3.4}{5.3}{-4.9}{1.2}{$n$}{$f(n)$}
+  \seqzero{-3}\seqzero{-2}
+  \seqdn{-1}{1}\seqdn{0}{2}\seqdn{1}{3}\seqdn{2}{4}\seqdn{3}{4}\seqdn{4}{4}
+  \periodots{4.8}{-4}
+  \node[numlbl, left] at (-1,-1) {$-1$};
+  \node[numlbl, left] at (0,-2) {$-2$};
+  \node[numlbl, left] at (1,-3) {$-3$};
+  \node[numlbl, left] at (2,-4) {$-4$};
+  \node[numlbl, above] at (-3,0) {$-3$};
+  \node[numlbl, above] at (-2,0) {$-2$};
+  \node[numlbl, above] at (-1,0) {$-1$};
+  \node[numlbl, above right] at (0,0) {$0$};
+  \node[numlbl, above] at (1,0) {$1$};
+  \node[numlbl, above] at (2,0) {$2$};
+  \node[numlbl, above] at (3,0) {$3$};
+  \node[numlbl, above] at (4,0) {$4$};
+\end{tikzpicture}"""),
+}
+
+
+def run_figfix(keep: Path) -> list[dict]:
+    """图的自动修：先测改 \\examaxis 的纯函数（到处都跑），再编译、重查（要 pymupdf）。"""
+    rows = []
+    one = "\\begin{tikzpicture}[x=1cm,y=2cm]\n\\examaxis{-1}{4}{-0.5}{1.5}{$t$}{$x(t)$}\n% \\examaxis{0}{1}{0}{1}{a}{b}\n\\end{tikzpicture}"
+    body, changes, why = figure_fix.patch(one, [{"what": "name", "cm": 0.3, "top_cm": 3.0},
+                                                {"what": "xaxis", "side": "right", "cm": 0.12, "axis_cm": 5.0}])
+    rows.append({"name": "改 \\examaxis：ymax 加、xmax 加，注释里的不算", "ok": body is not None
+                 and "\\examaxis{-1}{4.12}{-0.5}{1.65}{$t$}{$x(t)$}" in body and "% \\examaxis{0}{1}{0}{1}{a}{b}" in body,
+                 "changes": changes, "why": why})
+    body, changes, why = figure_fix.patch(one, [{"what": "xaxis", "side": "left", "cm": 0.11, "axis_cm": 5.0}])
+    rows.append({"name": "改 \\examaxis：横轴左端 xmin 减", "ok": body is not None and "\\examaxis{-1.11}{4}" in body, "changes": changes})
+    two = one.replace("% \\examaxis", "\\examaxis")
+    body, _, why = figure_fix.patch(two, [{"what": "name", "cm": 0.3, "top_cm": 3.0}])
+    rows.append({"name": "两个 \\examaxis 不修", "ok": body is None and "2 个" in why, "why": why})
+    macro = one.replace("{1.5}", "{\\ymax}")
+    body, _, why = figure_fix.patch(macro, [{"what": "name", "cm": 0.3, "top_cm": 3.0}])
+    rows.append({"name": "参数是宏不修", "ok": body is None and bool(why), "why": why})
+    body, _, why = figure_fix.patch(one, [{"what": "name", "cm": 0.3, "top_cm": 300.0}])
+    rows.append({"name": "量出来的单位不对劲不修", "ok": body is None and "不对劲" in why, "why": why})
+    import render_reply
+    if not render_reply.HAVE_PYMUPDF:
+        rows.append({"name": "编译后重查（没装 pymupdf，跳过）", "ok": True, "skipped": True})
+        return rows
+    for kind, (tpl, fig) in FIX_FIGS.items():
+        rep = render_reply.render_reply(f"结论。\n<<<CARD\n@@ 看图\n<<<FIG {tpl}\n{fig}\nFIG>>>\nCARD>>>", keep / kind)
+        f = rep["figures"][0]
+        af = f.get("autofix") or {}
+        left = figure_fix.targeted((f.get("checks") or {}).get("problems") or [])
+        rows.append({"name": f"编译后重查：{kind}", "ok": bool(af.get("kept")) and not left and f.get("ok")
+                     and any(p.startswith(f"不合 {kind[:2]}") for p in af.get("before", [])) and (keep / kind / "build" / "fig1.orig.pdf").is_file(),
+                     "changes": af.get("changes"), "why": af.get("why"), "left": left})
+    return rows
     return rows
 
 
@@ -307,6 +452,9 @@ def main() -> int:
         result["format"] = run_format()
         result["examples"] = run_examples(work / "ex")
         result["layout"] = [] if a.skip_card else run_layout()
+        result["style"] = [] if a.skip_card else run_style()
+        result["unicode"] = run_unicode()
+        result["figfix"] = run_figfix(work / "figfix")
     finally:
         if os.name != "nt":
             (Path.home() / ".bogefake").unlink(missing_ok=True)
@@ -344,6 +492,9 @@ def main() -> int:
     bad += [f"格式解析：{r['name']} {r}" for r in result["format"] if not r["ok"]]
     bad += [f"例子编不出：{r['name']} {r['reason']}" for r in result["examples"] if not r["ok"]]
     bad += [f"排版：{r['name']} {r}" for r in result["layout"] if not r["ok"]]
+    bad += [f"样式：{r['name']} {r}" for r in result["style"] if not r["ok"]]
+    bad += [f"Unicode 兜底：{r['name']} {r}" for r in result["unicode"] if not r["ok"]]
+    bad += [f"图自动修：{r['name']} {r}" for r in result["figfix"] if not r["ok"]]
     result["failures"] = bad
     print(f"TeX 恶意主体 {len(result['tex'])} 条：正式路径全部挡住 = {not any(b.startswith('TeX') for b in bad)}")
     for r in result["tex"]:
@@ -355,6 +506,11 @@ def main() -> int:
     print(f"格式解析 {len(result['format'])} 条，不过 {sum(not r['ok'] for r in result['format'])} 条")
     print(f"写法说明例子 {len(result['examples'])} 个，编不出 {sum(not r['ok'] for r in result['examples'])} 个")
     print(f"排版 {len(result['layout'])} 条，不过 {sum(not r['ok'] for r in result['layout'])} 条")
+    print(f"样式 {len(result['style'])} 条，不过 {sum(not r['ok'] for r in result['style'])} 条"
+          + "".join(f"（右上角楷体：{r['brand_font']}）" for r in result["style"] if "brand_font" in r))
+    print(f"Unicode 兜底 {len(result['unicode'])} 条，不过 {sum(not r['ok'] for r in result['unicode'])} 条")
+    print(f"图自动修 {len(result['figfix'])} 条，不过 {sum(not r['ok'] for r in result['figfix'])} 条，"
+          f"跳过 {sum(bool(r.get('skipped')) for r in result['figfix'])} 条")
     print("\n".join(["不过：", *bad]) if bad else "全过")
     if a.json:
         a.json.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")

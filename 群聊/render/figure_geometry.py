@@ -36,7 +36,7 @@ CARD_CM = 9.8           # 卡片图框里按原大放得下的宽（card.py：28
 INK_MIN_CM = {"waveform": 1.8, "sequence": 1.8, "impulse": 1.8, "spectrum": 1.8, "polezero": 2.5}
 AXIS_KINDS = COORD_KINDS - {"polezero"}   # 零极点的纵轴另裁
 RISE_CM, CLEAR_CM, SLACK_CM, ARROW_CM = (0.45, 0.6), (0.1, 0.2), 0.15, (1.16, 1.59)
-SPAN_CM, BREAK_CM, CUT_CM, NUM_GAP_CM, NAME_GAP_CM = 1.6, 3.0, 1.5, 0.1, 0.15
+SPAN_CM, BREAK_CM, CUT_CM, NUM_GAP_CM, NAME_GAP_CM, GROUP_TOL = 1.6, 3.0, 1.5, 0.1, 0.15, 0.05   # GROUP_TOL 同波哥画图 skill
 ROW_CM = 0.4   # 贴着横轴那一行数离轴不超过 ROW_CM
 BLACK, RED, SOLID = (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (None, "", "[] 0")   # SOLID：PDF 实线的 dashes
 _COMMENT = re.compile(r"(?<!\\)%.*")
@@ -96,8 +96,10 @@ def _cm(v: float) -> float:
     return v / PT_PER_CM
 
 
-def axis_lines(labels: list[tuple], draws: list[dict], axes: tuple, exam: bool = False, cap: float = 0) -> list[str]:
-    """labels：(字, 各字形框并成的框, 是不是轴名)；exam：照题图画的（不量数据上方的字）；cap：允许的纵轴高（厘米），放长到它为止不算伸多了。"""
+def axis_lines(labels: list[tuple], draws: list[dict], axes: tuple, exam: bool = False, cap: float = 0,
+               hints: list | None = None) -> list[str]:
+    """labels：(字, 各字形框并成的框, 是不是轴名)；exam：照题图画的（不量数据上方的字）；cap：允许的纵轴高（厘米），放长到它为止不算伸多了。
+    hints：给了的话，能自动修的问题（轴名）往里记 {"what": "name", "cm": 纵轴要放长几厘米, "top_cm": 横轴到纵轴箭尖量出来多长}，figure_fix.py 用。"""
     cm, pt = _cm, lambda v: v * PT_PER_CM
     (vline, vhead, _, _), (_, _, _, base) = axes
     tip, x0, y0 = vhead.y0, vline["rect"].x0, base.y   # 箭尖、纵轴、横轴（PDF 坐标往下为正）
@@ -118,6 +120,8 @@ def axis_lines(labels: list[tuple], draws: list[dict], axes: tuple, exam: bool =
                   for t, b in above if not exam and cm(b.y0 - tip) < CLEAR_CM[0]]
         if left := [(cm(b.y0 - name.y1), t) for t, b in side if (b.x0 + b.x1) / 2 < x0 and b.y1 < y0]:   # 纵轴上的数
             gap, near = min(left)
+            if gap < NAME_GAP_CM and hints is not None:
+                hints.append({"what": "name", "cm": round(CLEAR_CM[1] - gap, 3), "top_cm": round(cm(y0 - tip), 3)})
             lines.append(f"不合 轴名：纵轴名下沿只高过左侧的「{near}」{gap:.2f} cm，纵轴放长到约 0.2 cm" if gap < NAME_GAP_CM
                          else f"通过 轴名：纵轴名下沿高过左侧的「{near}」{gap:.2f} cm")
         if cm(need - tip) > SLACK_CM and cm(y0 - tip) > cap + GROUP_TOL:
@@ -141,8 +145,10 @@ def _runs(boxes: list[tuple[float, float]], lo: float, hi: float) -> list[tuple[
     return runs
 
 
-def frame_lines(labels: list[tuple], draws: list[dict], axes: tuple, pointwise: bool = False, over: tuple | None = None) -> list[str]:
-    """横轴两端（空白、伸过端头的字）、两根轴上的空档和断口、贴着横轴那一行相邻数的间距。pointwise：逐点对照的图，空档只警告。"""
+def frame_lines(labels: list[tuple], draws: list[dict], axes: tuple, pointwise: bool = False, over: tuple | None = None,
+                hints: list | None = None) -> list[str]:
+    """横轴两端（空白、伸过端头的字）、两根轴上的空档和断口、贴着横轴那一行相邻数的间距。pointwise：逐点对照的图，空档只警告。
+    hints：给了的话，横轴哪端伸得不够往里记 {"what": "xaxis", "side": "left"/"right", "cm": 要伸长几厘米, "axis_cm": 横轴量出来多长}。"""
     (_, vhead, vtip, _), (_, hhead, htip, _) = axes
     x0, y0, pt = vtip.x, htip.y, lambda v: v * PT_PER_CM
     straight = [d for d in draws if d["type"] == "s" and d.get("color") == BLACK and d.get("dashes") in SOLID
@@ -175,6 +181,9 @@ def frame_lines(labels: list[tuple], draws: list[dict], axes: tuple, pointwise: 
              for side, (text, b) in (("左", min(far, key=lambda w: w[1].x0)), ("右", max(far, key=lambda w: w[1].x1)))] if far else []
     lines += [f"不合 横轴：{side}端只伸过「{text}」{gap:.2f} cm，要约 0.2 cm（纵轴名不算）"
               for side, text, gap in outer if gap < CLEAR_CM[0]]
+    if hints is not None:
+        hints += [{"what": "xaxis", "side": {"左": "left", "右": "right"}[side], "cm": round(CLEAR_CM[1] - gap, 3),
+                   "axis_cm": round(_cm(right - left), 3)} for side, text, gap in outer if gap < CLEAR_CM[0]]
     if xs:   # 让给横轴名的一截不算空白
         ends = (_cm(xs[0][0] - left), _cm((min(right, hname.x0 - pt(CLEAR_CM[1])) if hname else right) - xs[-1][1]))
         bare = [f"{'左右'[i]}端离最外的墨和字 {gap:.2f} cm" for i, gap in enumerate(ends) if gap > SPAN_CM and not pointwise]
@@ -197,8 +206,8 @@ def slashes(body: str) -> list[str]:
     return [f"警告 斜线分式：{'、'.join(dict.fromkeys(maths))} 写成分数线上下排的 \\dfrac"] if maths else []
 
 
-def check(pdf: Path, template: str, body: str = "") -> list[str]:
-    """一张图的结论行，「不合」「警告」开头的是问题。"""
+def check(pdf: Path, template: str, body: str = "", hints: list | None = None) -> list[str]:
+    """一张图的结论行，「不合」「警告」开头的是问题。hints 见 axis_lines、frame_lines：能自动修的两类（轴名、横轴两端）。"""
     kind = KIND.get(template, "")
     page, draws, axes = _open(pdf)
     width, height = _cm(page.rect.width), _cm(page.rect.height)
@@ -216,8 +225,8 @@ def check(pdf: Path, template: str, body: str = "") -> list[str]:
         if not axes:
             return lines + ["警告 轴：PDF 里找不到带箭头的两根轴，没量"]
         labels = [(text, reduce(lambda a, b: a | b, rects), axis) for text, rects, axis in page_labels(page, draws) if rects]
-        lines += axis_lines(labels, draws, axes) if kind in AXIS_KINDS else []
-        lines += frame_lines(labels, draws, axes, False, None)
+        lines += axis_lines(labels, draws, axes, hints=hints) if kind in AXIS_KINDS else []
+        lines += frame_lines(labels, draws, axes, False, None, hints=hints)
     return lines
 
 

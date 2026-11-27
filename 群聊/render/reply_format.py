@@ -28,6 +28,13 @@ ALIASES = {"polezero": "pole-zero", "pole-zeros": "pole-zero", "zero-pole": "pol
            "wave": "waveform", "magnitude": "spectrum", "seq": "sequence", "stem": "sequence", "no-carry": "nocarry"}
 
 CARD_OPEN, CARD_CLOSE, FIG_CLOSE = "<<<CARD", "CARD>>>", "FIG>>>"
+# 步骤开头的两种小标题（决策第 75、77 条，接口约定会话 7 补）：
+# - 题目的小问号：(1)、（2）后面要带空格。「(5)说明是右边信号」的 (5) 是题里的条件编号，不认。
+# - 学生一条问了几问：「1. 识别词：」，编号、点、空格、识别词、冒号都要有；识别词 1–12 个字（去掉 \( \) 和空格数），
+#   里面不能有句中标点。「1.5 倍」「1. 先求」这类不认。
+_PART = re.compile(r"^\s*[(（]\s*([1-9])\s*[)）][ \t\u3000\n]+(?=\S)")
+_ASK = re.compile(r"^\s*([1-9])\.[ \t\u3000]+([^\n:：，。；！？,;!?]{1,40}?)[ \t]*[:：][ \t\u3000]*")
+ASK_MAX = 12
 _FIG_OPEN = re.compile(r"^<<<\s*FIG\b\s*(.*)$")
 _FENCE = re.compile(r"^\s*```[\w-]*\s*$")
 
@@ -37,6 +44,33 @@ class Figure:
     template: str
     body: str
     raw_name: str = ""
+
+
+@dataclass
+class Heading:
+    kind: str          # "part"：题号 (1)；"ask"：学生的第几问「1. 识别词：」
+    num: str
+    ident: str = ""    # 只有 ask 有：识别词，可能含 \( \) 公式
+    rest: str = ""     # 去掉小标题后这一步剩下的文字
+
+    @property
+    def label(self) -> str:
+        return f"({self.num})" if self.kind == "part" else f"{self.num}. {self.ident}："
+
+
+def heading(text: str) -> Heading | None:
+    """步骤文字开头的小标题；不是小标题给 None。"""
+    m = _PART.match(text)
+    if m:
+        return Heading("part", m.group(1), rest=text[m.end():])
+    m = _ASK.match(text)
+    if m:
+        ident = m.group(2).strip()
+        visible = re.sub(r"\\[()]|\s", "", ident)
+        paired = ident.count("\\(") == ident.count("\\)") and "\\[" not in ident and "\\]" not in ident
+        if 1 <= len(visible) <= ASK_MAX and paired:
+            return Heading("ask", m.group(1), ident, text[m.end():])
+    return None
 
 
 @dataclass

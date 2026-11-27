@@ -5,7 +5,8 @@
     python3 render_reply.py - --out 输出目录 < 回复.txt
 
 输出目录里：
-- text.txt：第 1 条文字（复制段），原样，不做任何删改（删 MEDIA: 和本机路径是插件的事）。
+- text.txt：第 1 条文字（复制段），过了一遍 unicode_fix.fix_text 的兜底转写（会话 7 起，决策第 74 条；改了哪些行记在 report.json 的
+  unicode_fixes）。别的不删改（删 MEDIA: 和本机路径是插件的事）。
 - card.png：卡片，375 宽 3 倍（1125 px 宽）。没有卡片块、或者卡片里没有步骤，就没有这个文件。
 - figs/figN.png：每张图单独的 PNG；build/figN.{tex,pdf,log}：编译留下的东西，排错用。
 - report.json：见 README.md「报告」。
@@ -26,7 +27,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import card  # noqa: E402
+import figure_fix  # noqa: E402
 import reply_format  # noqa: E402
+import unicode_fix  # noqa: E402
 from render_tikz import compile_figure  # noqa: E402
 
 try:
@@ -37,18 +40,60 @@ except ImportError:
 
 
 def run_checks(pdf: Path, template: str, body: str) -> dict:
-    """两个检查，只记不拦；任何异常都记下来，不往外抛。"""
+    """两个检查，只记不拦；任何异常都记下来，不往外抛。fixable：能自动修的两类（轴名、横轴两端）要放长多少，见 figure_fix.py。"""
     if not HAVE_PYMUPDF:
         return {"ran": False, "reason": "没装 pymupdf"}
     try:
         import check_overlap
         import figure_geometry
-        geo = figure_geometry.check(pdf, template, body)
+        hints: list[dict] = []
+        geo = figure_geometry.check(pdf, template, body, hints=hints)
         ovl = check_overlap.check(pdf, figure_geometry.KIND.get(template, ""))
         found = [l for l in geo if l.startswith(("不合", "警告"))] + ovl
-        return {"ran": True, "problems": found, "geometry": geo}
+        return {"ran": True, "problems": found, "geometry": geo, "fixable": hints}
     except Exception as exc:   # noqa: BLE001
         return {"ran": False, "reason": f"检查出错：{type(exc).__name__}: {exc}"[:300]}
+
+
+def autofix(fig, k: int, res: dict, outdir: Path) -> dict:
+    """检查报了轴名、横轴两端时，调大 \\examaxis 的数值再编一次（决策第 73 条）。改好了（编成、这两类不再报、问题总数没变多）
+    就换成新图，原图的 build 文件改名成 figN.orig.*；否则留着原图。结果记进 res["autofix"]。"""
+    checks = res.get("checks") or {}
+    hints = checks.pop("fixable", []) if checks.get("ran") else []
+    before = list(checks.get("problems") or [])
+    if not figure_fix.targeted(before):
+        return res
+    body2, changes, why = figure_fix.patch(fig.body, hints)
+    info = {"changes": changes, "before": before}
+    if body2 is None:
+        res["autofix"] = {**info, "kept": False, "why": why or "没有能修的"}
+        return res
+    figs, build, stem = outdir / "figs", outdir / "build", f"fig{k}fix"
+    res2 = compile_figure(body2, fig.template, figs, stem, keep=build)
+    info["seconds"] = res2.get("seconds")
+    if not res2.get("ok"):
+        res["autofix"] = {**info, "kept": False, "why": f"重编没成：{res2.get('stage')} {str(res2.get('reason'))[:150]}"}
+        return res
+    res2["checks"] = run_checks(build / f"{stem}.pdf", fig.template, body2)
+    res2["checks"].pop("fixable", None)
+    after = res2["checks"].get("problems") or []
+    why = ("重编后检查没跑成" if not res2["checks"].get("ran") else
+           f"重编后还报：{'；'.join(figure_fix.targeted(after))}" if figure_fix.targeted(after) else
+           f"重编后问题从 {len(before)} 处变成 {len(after)} 处" if len(after) > len(before) else "")
+    info["after"] = after
+    if why:
+        (figs / f"{stem}.png").unlink(missing_ok=True)
+        res["autofix"] = {**info, "kept": False, "why": why}
+        return res
+    for ext in (".pdf", ".log", ".tex"):
+        if (build / f"fig{k}{ext}").is_file():
+            (build / f"fig{k}{ext}").replace(build / f"fig{k}.orig{ext}")
+        if (build / f"{stem}{ext}").is_file():
+            (build / f"{stem}{ext}").replace(build / f"fig{k}{ext}")
+    (figs / f"{stem}.png").replace(figs / f"fig{k}.png")
+    res2.update(png=str(figs / f"fig{k}.png"), raw_name=res.get("raw_name"), autofix={**info, "kept": True},
+                seconds=round((res.get("seconds") or 0) + (res2.get("seconds") or 0), 2))
+    return res2
 
 
 def render_reply(reply: str, outdir: Path, checks: bool = True) -> dict:
@@ -56,18 +101,24 @@ def render_reply(reply: str, outdir: Path, checks: bool = True) -> dict:
     outdir.mkdir(parents=True, exist_ok=True)
     parsed = reply_format.parse(reply)
     notes: list[str] = []
+    text, fixes = unicode_fix.fix_text(parsed.text)   # 第 1 条发出前的兜底转写（决策第 74 条）
     report: dict = {
         "format_ok": parsed.strict_ok, "repairs": parsed.repairs, "errors": parsed.errors,
-        "text_chars": len(parsed.text), "has_card": parsed.has_card, "steps": len(parsed.steps),
+        "text_chars": len(text), "has_card": parsed.has_card, "steps": len(parsed.steps),
+        "unicode_fixes": fixes,
+        "headings": [{"step": n, "kind": h.kind, "label": h.label} for n, st in enumerate(parsed.steps, 1)
+                     if (h := reply_format.heading(st.text))],
         "figures": [], "card": None, "notes": notes,
     }
-    (outdir / "text.txt").write_text(parsed.text, encoding="utf-8")
+    (outdir / "text.txt").write_text(text, encoding="utf-8")
     fig_results = []
     for k, fig in enumerate(parsed.figures(), 1):
         res = compile_figure(fig.body, fig.template, outdir / "figs", f"fig{k}", keep=outdir / "build")
         res["raw_name"] = fig.raw_name
         if res.get("ok") and checks:
             res["checks"] = run_checks(outdir / "build" / f"fig{k}.pdf", fig.template, fig.body)
+            res = autofix(fig, k, res, outdir)
+            (res.get("checks") or {}).pop("fixable", None)
         fig_results.append(res)
     report["figures"] = fig_results
     if parsed.has_card and (parsed.steps or parsed.lead_figures):
@@ -100,6 +151,7 @@ def main(argv: list[str] | None = None) -> int:
     text = sys.stdin.read() if a.reply == "-" else Path(a.reply).read_text(encoding="utf-8")
     report = render_reply(text, a.out, checks=not a.no_checks)
     brief = {k: report[k] for k in ("ok", "format_ok", "repairs", "errors", "steps", "seconds")}
+    brief["unicode_fixes"] = len(report["unicode_fixes"])
     brief["figures"] = [{"template": f["template"], "ok": f["ok"], **({"reason": f["reason"]} if not f["ok"] else {})}
                         for f in report["figures"]]
     print(json.dumps(brief, ensure_ascii=False))

@@ -1,7 +1,10 @@
 """把解析好的卡片排成 HTML（A 样式，样张 群聊/样张/卡片样式.html 第 2 条），用无头 Chrome 截成 375 宽、3 倍的 PNG。只用标准库。
 
 版式（2026-11-27 会话 6，决策第 64 条）：照波哥真题解析，每步是「一行短引导语 + 居中的公式」，不要步骤圆圈编号，
-栏宽 343 px（约 25 个字符的公式）。步骤文字以 (1)、（2） 这类编号开头的，是那一问的第一步，编号排成小标题。
+栏宽 343 px（约 25 个字符的公式）。
+样式（2026-11-27 会话 7，决策第 70–72、75、77 条）：配色照波哥真题解析成品，正文和公式黑色，竖条和「补充讲解」标签红 #EE0000，
+分问小标题紫 #7030A0 加粗；标题行右边是黑色楷体「通信考研波哥」，没有水印；\\boxed 是 1 px 黑框。
+小标题两种，认法在 reply_format.heading()：题号「(1) 」（要带空格）和学生的第几问「1. 识别词：」。
 
 安全：
 - 步骤文字全部 HTML 转义，只有 \\( \\)、\\[ \\]（和修过的 $ $、$$ $$）里的内容交给 KaTeX，放在 data-tex 属性里，不拼进 HTML。
@@ -22,9 +25,12 @@ import struct
 import subprocess
 import tempfile
 import time
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import reply_format  # noqa: E402
 KATEX = HERE / "katex"
 WIDTH, SCALE, CHROME_TIMEOUT = 375, 3, 40
 FIG_PX_PER_CM = 29.5      # 图按实际尺寸缩到 0.78 倍：12pt 的字在卡片里约 12.5px；太宽的再缩到框宽
@@ -42,7 +48,6 @@ _HREF = re.compile(r"\\href\s*\{[^{}]*\}\s*\{([^{}]*)\}")
 _URLCMD = re.compile(r"\\url\s*\{[^{}]*\}")
 _TAG = re.compile(r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>")
 _MATH = re.compile(r"\\\[(.+?)\\\]|\\\((.+?)\\\)|\$\$(.+?)\$\$|(?<![\\$])\$(?!\s)([^$\n]+?)(?<!\s)\$", re.S)
-_PART = re.compile(r"^\s*[(（]\s*([1-9])\s*[)）]\s*")   # 步骤开头的 (1)、（2）：那一问的第一步
 _TAIL = re.compile(r"[，。、；：！？）》」』】,.;:!?)\]]+")   # 不该出现在行首的标点
 MIN_SCALE = 0.65          # 超宽公式最多缩到原字号的这么多；再放不下就记进报告（formulas_clipped）
 
@@ -88,10 +93,15 @@ def segments(text: str, notes: list[str]) -> list[tuple[str, str]]:
     return out
 
 
-def part_label(text: str) -> tuple[str, str]:
-    """步骤开头的 (1)、（2）拿出来排成小标题；返回 (编号, 去掉编号后的文字)，没有编号时编号是空串。"""
-    m = _PART.match(text)
-    return (m.group(1), text[m.end():]) if m else ("", text)
+def part_label(text: str, notes: list[str]) -> tuple[str, str]:
+    """步骤开头的小标题（reply_format.heading：题号「(1) 」或学生的第几问「1. 识别词：」）排成紫色加粗的一段 HTML；
+    返回 (小标题的 HTML, 去掉小标题后的文字)，不是小标题时 HTML 是空串。识别词里的公式照正文的办法转义、交给 KaTeX。"""
+    h = reply_format.heading(text)
+    if h is None:
+        return "", text
+    if h.kind == "part":
+        return f'<span class="pn">({h.num})</span>', h.rest
+    return f'<span class="pn ask">{h.num}. {_step_html(h.ident, notes)}：</span>', h.rest
 
 
 def _step_html(text: str, notes: list[str]) -> str:
@@ -155,29 +165,29 @@ def _katex_css() -> str:
 
 
 STYLE = """
-:root{--ink:#3F3E5A;--sea:#8093B4;--cloud:#E4DFED;--coral:#E0525C;--wm:#F6D3BD}
+:root{--ink:#000;--red:#EE0000;--purple:#7030A0;--line:#D9D9D9}
+@font-face{font-family:"BogeKai";src:local("KaiTi"),local("楷体"),local("Kaiti SC Regular"),local("STKaitiSC-Regular"),
+  local("STKaiti"),local("KaiTi_GB2312"),local("楷体_GB2312")}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:#fff}
 body{width:375px;color:var(--ink);font:15px/1.7 "PingFang SC","Microsoft YaHei","Source Han Sans SC","Noto Sans CJK SC",sans-serif}
 .card{position:relative;width:375px;background:#fff;overflow:hidden;padding:22px 16px 20px}
-.card > *{position:relative;z-index:1}
-.card .wm{position:absolute;left:50%;top:50%;z-index:2;pointer-events:none;mix-blend-mode:multiply;
-  transform:translate(-50%,-50%) rotate(-45deg);white-space:nowrap;
-  font-family:"Kaiti SC","STKaiti","KaiTi",serif;font-size:52px;letter-spacing:6px;color:var(--wm)}
-.head{font-weight:600;color:var(--ink);border-left:4px solid var(--coral);padding-left:10px;line-height:1.4}
-.head .tag{display:inline-block;font-size:12px;line-height:1;color:#fff;background:var(--coral);
-  border-radius:3px;padding:4px 6px;margin-right:8px;font-weight:400;vertical-align:1px}
+.head{display:flex;align-items:center;justify-content:space-between;border-left:4px solid var(--red);padding-left:10px;line-height:1.4}
+.head .tag{display:inline-block;font-size:15px;line-height:1;color:#fff;background:var(--red);border-radius:4px;padding:5px 8px;font-weight:400}
+.head .brand{font-family:"BogeKai","Kaiti SC","STKaiti","KaiTi","楷体",serif;font-size:18px;line-height:1;color:#000;font-weight:400;letter-spacing:1px}
 .steps{list-style:none;margin:16px 0 0;padding:0}
 .steps li{display:block;margin:0 0 10px}
 .steps li > div{min-width:0;white-space:pre-line;overflow-wrap:anywhere}
 .steps li.part{margin-top:14px}
 .steps li.part:first-child{margin-top:0}
-.pn{font-weight:600;color:var(--sea);margin-right:6px}
+.pn{font-weight:700;color:var(--purple);margin-right:6px}
+.pn.ask{margin-right:0}
 .katex-display{margin:4px 0 8px;overflow:hidden;text-align:center}
+.katex .fbox{border-width:1px!important;border-color:#000!important}
 .tex.display{white-space:normal}
 .tex .tail{font:normal 15px/1 "PingFang SC","Microsoft YaHei","Source Han Sans SC","Noto Sans CJK SC",sans-serif}
 .lead{margin-top:14px}
-.fig{margin:6px 0 4px;background:#F8F7FB;border:1px solid var(--cloud);border-radius:8px;padding:8px;
+.fig{margin:6px 0 4px;background:#fff;border:1px solid var(--line);border-radius:6px;padding:8px;
   white-space:normal;text-align:center}
 .fig img{display:inline-block;max-width:100%;height:auto;vertical-align:top}
 """
@@ -227,7 +237,13 @@ SCRIPT = """
     document.body.setAttribute('data-fit',JSON.stringify(out));
   }
   function done(){document.body.setAttribute('data-h',String(Math.ceil(document.querySelector('.card').getBoundingClientRect().height)));}
-  if(document.fonts&&document.fonts.ready){document.fonts.ready.then(function(){fit();done();});}else{fit();done();}
+  // 右上角「通信考研波哥」的楷体是本机字体（local()），加载不上会退回别的字体：结果写进 data-brand，报告里能看到
+  function brand(){
+    if(!(document.fonts&&document.fonts.load)){document.body.setAttribute('data-brand','unknown');return Promise.resolve();}
+    return document.fonts.load('18px "BogeKai"','通信考研波哥').then(function(f){document.body.setAttribute('data-brand',f.length?'loaded':'missing');},
+                                                         function(){document.body.setAttribute('data-brand','missing');});
+  }
+  if(document.fonts&&document.fonts.ready){brand().then(function(){return document.fonts.ready;}).then(function(){fit();done();});}else{fit();done();}
 })();
 """.replace("__MIN__", str(MIN_SCALE))
 
@@ -240,18 +256,17 @@ def build_html(parsed, fig_results: list[dict], notes: list[str]) -> str:
     items = []
     for n, step in enumerate(parsed.steps, 1):
         figs = "".join(_fig_html(next(it)) for _ in step.figures)
-        pn, body = part_label(step.text)
-        cls = ' class="part"' if pn else ""
-        label = f'<span class="pn">({pn})</span>' if pn else ""
+        label, body = part_label(step.text, notes)
+        cls = ' class="part"' if label else ""
         items.append(f'<li{cls}><div>{label}{_step_html(body, notes)}{figs}</div></li>')
     katex_js = (KATEX / "katex.min.js").read_text(encoding="utf-8")
     csp = f"default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; script-src 'nonce-{nonce}'"
     return ("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
             f"<meta http-equiv=\"Content-Security-Policy\" content=\"{csp}\">"
             f"<style>{_katex_css()}</style><style>{STYLE}</style></head><body>"
-            "<div class=\"card\"><div class=\"head\"><span class=\"tag\">补充讲解</span>结论怎么来的</div>"
+            "<div class=\"card\"><div class=\"head\"><span class=\"tag\">补充讲解</span><span class=\"brand\">通信考研波哥</span></div>"
             + (f'<div class="lead">{lead}</div>' if lead else "")
-            + f"<ol class=\"steps\">{''.join(items)}</ol><div class=\"wm\">通信考研波哥</div></div>"
+            + f"<ol class=\"steps\">{''.join(items)}</ol></div>"
             f"<script nonce=\"{nonce}\">{katex_js}</script><script nonce=\"{nonce}\">{SCRIPT}</script></body></html>")
 
 
@@ -302,6 +317,8 @@ def screenshot(page: str, out_png: Path) -> dict:
         res["katex_errors"] = json.loads(html.unescape(e.group(1))) if e else []
         f = re.search(r'data-fit="([^"]*)"', dom)
         res["formula_fit"] = json.loads(html.unescape(f.group(1))) if f else []
+        b = re.search(r'data-brand="([a-z]+)"', dom)
+        res["brand_font"] = b.group(1) if b else "unknown"   # 右上角楷体：loaded / missing（退回了别的字体）
         height = min(int(m.group(1)), MAX_HEIGHT)
         res["height"] = height
         shot = work / "shot.png"
