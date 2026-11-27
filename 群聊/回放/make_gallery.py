@@ -7,6 +7,7 @@
 每题一份；也可以用 --name、--before 自己指定。不给 --before 时照会话 6 的口径（下面这段）。
 会话 8：--train train-s8 --test test-s8 → 图集-会话8.html，改前 = s7。新一轮只重跑了一部分题时（run.json 的 ids），
 页面只放这些题，按 compare.py 的 FOCUS（决策第 98 条「看什么」）分组排，标题旁写这题看什么；改前那栏加整段用时。
+会话 8 第二轮：--train train-s9 --test test-s9 → 图集-会话8-s9.html，改前 = s8。标题旁的旗子改成超 5 分钟、超 6 分钟（第 104 条）。
 
 每道题一行：学生原话和题图；改前的回复（测试集取用户打了档的那份，没打的两份都放；训练集取 3931c6dc 那一轮 train-s3a、train-s3b）；
 改后的文字和卡片、用时、机检问题。用户批注过的题排前面，然后是旧测试集其余的题，最后是训练集。
@@ -22,8 +23,9 @@ sys.path.insert(0, str(ROOT / "群聊/题集/机检"))
 import machine_check as mc  # noqa: E402
 
 BEFORE_TRAIN = ("train-s3a", "train-s3b")   # 3931c6dc 定稿那一轮，40 道分两批跑的
-SESSIONS = {"train-s6b": ("会话6", None), "train-s7": ("会话7", "s6b"), "train-s8": ("会话8", "s7")}   # --train → (页名, 改前那一轮)
-BEFORE_NOTE = {"s6b": "会话 6 图集那一轮", "s7": "会话 7 图集那一轮"}
+SESSIONS = {"train-s6b": ("会话6", None), "train-s7": ("会话7", "s6b"), "train-s8": ("会话8", "s7"),
+            "train-s9": ("会话8-s9", "s8")}   # --train → (页名, 改前那一轮)
+BEFORE_NOTE = {"s6b": "会话 6 图集那一轮", "s7": "会话 7 图集那一轮", "s8": "会话 8 图集那一轮"}
 sys.path.insert(0, str(HERE))
 from compare import FOCUS  # noqa: E402
 
@@ -111,7 +113,7 @@ def main():
         order = [x for ids in FOCUS.values() for x in ids if x in ran] + sorted(ran - set(focus_of))
 
     rows, stats = [], {"n": 0, "turns": 0, "over4": [], "over5": [], "bad_parse": [], "cards": 0, "text_only": 0,
-                       "total": [], "text": [], "cost": 0.0, "mech": 0, "missing": [], "figs": 0, "fig_turns": 0}
+                       "total": [], "text": [], "cost": 0.0, "mech": 0, "missing": [], "figs": 0, "fig_turns": 0, "over6": []}
     for qid in order:
         q = qs[qid]
         label = a.test if qid.startswith("test-") else a.train
@@ -171,6 +173,8 @@ def main():
                     stats["over4"].append(f"{qid} 第 {i} 轮 {v['total_s']} 秒")
                 if v["total_s"] > 300:
                     stats["over5"].append(qid)
+                if v["total_s"] > 360:
+                    stats["over6"].append(qid)
                 if not v["render"].get("format_ok") or v["render"].get("errors"):
                     stats["bad_parse"].append(f"{qid} 第 {i} 轮：{v['render'].get('repairs')} {v['render'].get('errors')}")
         else:
@@ -186,8 +190,8 @@ def main():
         note = (scores.get(qid) or {}).get("note")
         flags = []
         for i, v in enumerate(afters, 1):
-            if v.get("total_s") and v["total_s"] > 240:
-                flags.append(f'<span class="flag">第 {i} 轮超 4 分钟</span>')
+            if v.get("total_s") and v["total_s"] > 300:   # 第 104 条：超 5 分钟单列，超 6 分钟卡片作废
+                flags.append(f'<span class="flag">第 {i} 轮超 {6 if v["total_s"] > 360 else 5} 分钟</span>')
         after_html = []
         for i, v in enumerate(afters, 1):
             r = v["render"]
@@ -219,7 +223,7 @@ def main():
     summary = f"""<ul>
 <li>改后：{stats['n']} 道、{stats['turns']} 轮（训练集 {a.train}，旧测试集 {a.test}；Sonnet 5.5，xhigh）。出卡片 {stats['cards']} 轮，只发文字 {stats['text_only']} 轮；图 {stats['figs']} 张，在 {stats['fig_turns']} 轮里。</li>
 <li>整段用时（秒）：中位 {pct(stats['total'], .5)}，p90 {pct(stats['total'], .9)}，最长 {max(stats['total'], default='—')}；文字用时中位 {pct(stats['text'], .5)}。</li>
-<li>超 4 分钟：{'；'.join(stats['over4']) or '无'}。超 5 分钟：{'、'.join(stats['over5']) or '无'}。</li>
+<li>超 4 分钟：{'；'.join(stats['over4']) or '无'}。超 5 分钟：{'、'.join(stats['over5']) or '无'}。超 6 分钟：{'、'.join(stats['over6']) or '无'}。</li>
 <li>解析不了或格式不对：{'；'.join(stats['bad_parse']) or '无'}。机检问题合计 {stats['mech']} 条（每题右栏可展开）。</li>
 <li>标价费用合计 {stats['cost']:.2f} 美元。{('还没跑的：' + '、'.join(stats['missing'])) if stats['missing'] else ''}</li>
 </ul>"""

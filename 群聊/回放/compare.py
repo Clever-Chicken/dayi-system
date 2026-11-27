@@ -2,6 +2,7 @@
 
     python3 -I 群聊/回放/compare.py --old s6b --new s7 [--out 群聊/回放/回放-s7-对照.md]
     python3 -I 群聊/回放/compare.py --old s7 --new s8 --out 群聊/回放/回放-s8-对照.md
+    python3 -I 群聊/回放/compare.py --old s8 --new s9 --out 群聊/回放/回放-s9-对照.md
 
 只比两轮都跑了的题：新一轮只重跑了一部分（s8 是 22 道）时，旧一轮按新一轮的题筛（会话 8 加）。
 
@@ -13,6 +14,8 @@
 - 写法表违规（第 78 条，原样回复上查）、卡片里的 0_±（第 79 条）；
 - test-25 画没画 f(t)；
 - 渲染器第一步加的图自动修、Unicode 兜底在这一轮回复上生效了几次（report.json 的 figures[].autofix、unicode_fixes）。
+- 会话 8 第二轮：第 1 条的组头按 machine_check.ask_heads()（「1. 识别词：」）认，不再看空行；逐题表的字/行后面加段数
+  （空行隔开的段，第 102 条）；超 5 分钟、超 6 分钟单列（第 104 条）。
 - 逐题表（会话 8 加）：每题第 1 条的字数和行数、出没出卡片、图、框、整段用时，和新一轮这题的机检条目；按决策第 98 条「看什么」分组。
 旧一轮的 report.json 是旧渲染器出的，没有后两项；s6b 用新渲染器重渲染的数在 群聊/render/会话7/README.md。
 """
@@ -109,6 +112,8 @@ def summary(rows):
         "o_text": med([t["out"] for t in nocard]),
         "t_all": med([t["total_s"] for _, _, t in turns]), "t_max": max((t["total_s"] for _, _, t in turns), default="—"),
         "over4": [f"{q} 第 {i} 轮 {t['total_s']} 秒" for q, i, t in turns if t["total_s"] > 240],
+        "over5": [f"{q} 第 {i} 轮 {t['total_s']} 秒" for q, i, t in turns if t["total_s"] > 300],
+        "over6": [f"{q} 第 {i} 轮 {t['total_s']} 秒" for q, i, t in turns if t["total_s"] > 360],
         "fmt_bad": [f"{q} 第 {i} 轮" for q, i, t in turns if not t["render"].get("format_ok")],
         "box_bad": box_bad, "box_cards": sum(1 for _, _, t in turns if t["render"].get("has_card")),
         "table": table, "subzero": subzero, "autofix": autofix, "ufix": ufix,
@@ -123,10 +128,9 @@ def heads_of(t):
     reply = t["reply"]
     copy, steps, _ = mc.split_reply(reply)
     g = []
-    for l in copy.splitlines():
-        if mc.GROUP_HEAD.match(l):
-            m = re.match(r"\s*(\d\.\s*[^：:，。]{0,12}[：:])", l)
-            g.append(m.group(1) if m else l.strip()[:8] + "…")
+    for l in mc.ask_heads(copy):   # v9：只认「1. 识别词：」组头
+        m = re.match(r"\s*(\d\.\s*[^：:，。]{0,12}[：:])", l)
+        g.append(m.group(1) if m else l.strip()[:8] + "…")
     hs = [h.label for h in (mc.heading(x) for x in (steps or [])) if h]
     return g, hs
 
@@ -141,7 +145,7 @@ def cell(t):
     nb = len(mc.BOXED.findall(body))
     labeled = sum(1 for d in mc.DISPLAY_RE.findall(body) if mc.PARALLEL_BOX.match(d))
     box = "—" if steps is None else (f"{nb}（标签 {labeled}）" if labeled else str(nb))
-    return {"len": f"{mc.nows(copy)}/{len(cl)}", "card": card, "box": box, "sec": str(t.get("total_s", "—"))}
+    return {"len": f"{mc.nows(copy)}/{len(cl)}/{len(mc.paragraphs(copy))}段", "card": card, "box": box, "sec": str(t.get("total_s", "—"))}
 
 
 def main():
@@ -169,7 +173,7 @@ def main():
            f"| 整段用时中位（秒）：带图卡片 / 无图卡片 / 只发文字 | {so['t_fig']} / {so['t_card']} / {so['t_text']} | {sn['t_fig']} / {sn['t_card']} / {sn['t_text']} |",
            f"| 输出 token 中位（含思考）：带图卡片 / 无图卡片 / 只发文字 | {so['o_fig']} / {so['o_card']} / {so['o_text']} | {sn['o_fig']} / {sn['o_card']} / {sn['o_text']} |",
            f"| 整段用时中位 / 最长（秒） | {so['t_all']} / {so['t_max']} | {sn['t_all']} / {sn['t_max']} |",
-           f"| 超 4 分钟 | {len(so['over4'])} | {len(sn['over4'])} |",
+           f"| 超 4 分钟 / 超 5 分钟 / 超 6 分钟 | {len(so['over4'])} / {len(so['over5'])} / {len(so['over6'])} | {len(sn['over4'])} / {len(sn['over5'])} / {len(sn['over6'])} |",
            f"| 严格格式不对 | {len(so['fmt_bad'])} | {len(sn['fmt_bad'])} |",
            f"| 框不对的卡片（每问一个，并列结果各框一个；共几张卡片） | {len(so['box_bad'])}（{so['box_cards']}） | {len(sn['box_bad'])}（{sn['box_cards']}） |",
            f"| 写法表违规（第 1 条，原样回复） | {len(so['table'])} | {len(sn['table'])} |",
@@ -181,6 +185,7 @@ def main():
     if O == "s6b" and not so["autofix"] and not so["ufix"]:
         out += [f"{O} 的 report.json 是旧渲染器出的，没有图自动修和兜底转写；用新渲染器重渲染 {O} 是：图自动修试 6 张、留下 6 张，"
                 "兜底转写改 10 轮 16 行（`群聊/render/会话7/README.md`）。", ""]
+    out += ["超 5 分钟（第 104 条起单列；超 6 分钟卡片作废）：", ""] + [f"- {N}：{x}" for x in sn["over5"]] + [f"- {O}：{x}" for x in so["over5"]] + (["- 都没有"] if not sn["over5"] and not so["over5"] else []) + [""]
     out += ["超 4 分钟：", ""] + [f"- {N}：{x}" for x in sn["over4"]] + [f"- {O}：{x}" for x in so["over4"]] + (["- 都没有"] if not sn["over4"] and not so["over4"] else []) + [""]
 
     out += ["## 框不对的", ""]
@@ -228,13 +233,13 @@ def main():
     out += [f"- {q} 第 {i} 轮 兜底：{u.get('before')} → {u.get('after')}" for q, i, u in sn["ufix"]] or ["- 兜底转写：没触发"]
     out += [""]
 
-    out += ["## 逐题", "", "字/行是第 1 条（兜底转写前的原样回复）；框写个数，带标签的并列框写成「2（标签）」；用时是整段（模型写完加 Mac 渲染）。", ""]
+    out += ["## 逐题", "", "字/行/段是第 1 条（兜底转写前的原样回复；行不算空行，段是空行隔开的）；框写个数，带标签的并列框写成「2（标签）」；用时是整段（模型写完加 Mac 渲染）。", ""]
     seen = set()
     for what, ids in list(FOCUS.items()) + [("其他", sorted(set(by_n) - {x for v in FOCUS.values() for x in v}))]:
         ids = [x for x in ids if x in by_n]
         if not ids:
             continue
-        out += [f"### {what}", "", f"| 题 | {O} 字/行 | {N} 字/行 | {O} 卡片·图 | {N} 卡片·图 | {O} 框 | {N} 框 | {O} 秒 | {N} 秒 | {N} 机检 |",
+        out += [f"### {what}", "", f"| 题 | {O} 字/行/段 | {N} 字/行/段 | {O} 卡片·图 | {N} 卡片·图 | {O} 框 | {N} 框 | {O} 秒 | {N} 秒 | {N} 机检 |",
                 "|---|---|---|---|---|---|---|---|---|---|"]
         for qid in ids:
             seen.add(qid)

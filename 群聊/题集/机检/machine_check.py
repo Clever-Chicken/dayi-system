@@ -33,6 +33,12 @@
   这样算并列结果，不记；没有标签或挤在同一行的照旧记。
 - 自变量（第 94 条）：Fₖ、yₚ、Hₗₚ 这类 Unicode 字母下标先换成 _k、_p、_lp 再查（原来 F、y 被拆出来单独认）；
   f⁽⁻¹⁾ 的上标括号不算没带自变量；系数和元件 Fₖ、F₀、F₋ₖ、w_c（学生把 ω 写成 w）、R₂ 不算信号。
+
+2026-11-27 会话 8 第二轮按决策第 102 条再改（标「v9」的几项）：
+- 第 1 条按意思分段、段间空一行，所以不再拿空行判断分组：组数只数「1. 识别词：」组头（reply_format.heading() 认作 ask 的行）；
+  「1. 」开头但不是组头的行（没有识别词和冒号）记成「像讲解漏出来的分步」，原来是看它前一行是不是空行。
+- 行数都不算空行：只发文字最多 4 行、60 字；出卡片最多 7 行、130 字（两问按组数乘）。
+- 每段（空行隔开）最多 3 行，超了记一条。式子单独一行、概念行不写计算程序判断不准，不查，靠图集看。
 """
 import argparse, base64, json, mimetypes, re, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
@@ -50,8 +56,9 @@ FIXED = {
     "noimg": "没看到题图，把图和问题放在同一条消息里再 @ 我",
 }
 # v6（决策第 57、58 条）：第 1 条的上限，每一问一组
-TEXT_ONLY_CAP, TEXT_ONLY_LINES = 60, 3
-WITH_CARD_CAP, WITH_CARD_LINES = 130, 5   # v8 第 88 条：结论加 2–4 行概念，3–5 行、130 字（原来 80 字、3 行）
+TEXT_ONLY_CAP, TEXT_ONLY_LINES = 60, 4   # v9 第 102 条：不算空行最多 4 行（原来 3 行）
+PARA_LINES = 3   # v9 第 102 条：每段最多 3 行
+WITH_CARD_CAP, WITH_CARD_LINES = 130, 7   # v8 第 88 条 130 字；v9 第 102 条不算空行最多 7 行（v8 是 5 行）
 CARD_STEPS = (2, 5)
 CARD_TEXT_CAP, LEAD_CAP = 150, 20
 NOT_ASKED = re.compile(r"解析(这一?步|这里|这)?没(错|问题)|阅卷算对|不写\s*0[₋⁻]|代回去验|改记成")
@@ -117,10 +124,32 @@ def card_text(step):
     return [INLINE_RE.sub("", seg) for seg in DISPLAY_RE.split(step)]
 
 
+def ask_heads(copy):
+    """v9：第 1 条里「1. 识别词：」组头的行（认法同卡片小标题，reply_format.heading() 的 ask）。"""
+    out = []
+    for l in copy.splitlines():
+        h = heading(l.strip()) if GROUP_HEAD.match(l) else None
+        if h and h.kind == "ask":
+            out.append(l)
+    return out
+
+
 def groups(copy):
-    """第 1 条按空行分组，组头是 1. 2. 编号时算两问。返回组数（至少 1）。"""
-    heads = [l for l in copy.splitlines() if GROUP_HEAD.match(l)]
-    return max(1, len(heads))
+    """第 1 条的组数：数「1. 识别词：」组头（v9 起不看空行，第 1 条自己会分段空行）。至少 1。"""
+    return max(1, len(ask_heads(copy)))
+
+
+def paragraphs(copy):
+    """第 1 条按空行切成段，每段是非空行的列表。"""
+    paras, cur = [], []
+    for l in copy.splitlines():
+        if l.strip():
+            cur.append(l)
+        elif cur:
+            paras.append(cur); cur = []
+    if cur:
+        paras.append(cur)
+    return paras
 
 
 def visible(tex):
@@ -250,16 +279,20 @@ def check(q, ins, outs, rdir):
             if copy.strip() in FIXED.values():
                 prob.append("答题的题回了固定句")
             if steps is None and (n > TEXT_ONLY_CAP * ng or len(cl) > TEXT_ONLY_LINES * ng):   # v6 第 57 条
-                prob.append(f"只发文字但超过 3 行、60 字（{len(cl)} 行、{n} 字）：应该出卡片或删短")
+                prob.append(f"只发文字但超过 {TEXT_ONLY_LINES} 行、{TEXT_ONLY_CAP} 字（{len(cl)} 行、{n} 字，空行不算）：应该出卡片或删短")
             if steps is not None and (n > WITH_CARD_CAP * ng or len(cl) > WITH_CARD_LINES * ng):   # v6 第 58 条
-                prob.append(f"出卡片时第 1 条超过 2–3 行、80 字（{len(cl)} 行、{n} 字）")
+                prob.append(f"出卡片时第 1 条超过 {WITH_CARD_LINES * ng} 行、{WITH_CARD_CAP * ng} 字（{len(cl)} 行、{n} 字，空行不算）")
         if re.search(r"验算|复制给学生|没把握|仅供参考|大概率", copy):
             prob.append("复制段有讲解或没把握类字样")
-        lines_all = copy.splitlines()
-        for k, l in enumerate(lines_all):   # v6：两问的组头 1. 2. 不算；组内再分 1. 2. 才算讲解漏出来
-            if GROUP_HEAD.match(l) and k > 0 and lines_all[k - 1].strip():
+        heads_ok = set(ask_heads(copy))
+        for l in copy.splitlines():   # v9：「1. 」开头却不是「1. 识别词：」组头的，算讲解漏出来的分步
+            if GROUP_HEAD.match(l) and l not in heads_ok:
                 prob.append(f"复制段组内有 1. 2. 分步（像讲解漏出来）：{l}")
                 break
+        if not fixed:
+            for para in paragraphs(copy):   # v9 第 102 条
+                if len(para) > PARA_LINES:
+                    prob.append(f"第 1 条有一段 {len(para)} 行，超过 {PARA_LINES} 行：{para[0][:20]}…")
         if ("两问" in q.get("features", []) or q.get("two_questions")) and ng < 2 and not fixed:
             prob.append("两问没用 1. 2. 分组")
         if re.search(r"MEDIA:|https?://|(?<![A-Za-z\\])[A-Za-z]:\\(?![ ,])|/Users/|\.env", a):   # v6：盘符前不能是字母（卡片里的 \infty:\ 不算路径）
