@@ -175,7 +175,19 @@ python3 -I pipeline/merge_mineru.py
   - 11-24 第一阶段把 `retention_days` 从 3 改成 90，重启了 gateway（新 pid 9772），健康检查通过。旧 config 备份在 `%LOCALAPPDATA%\hermes\backups\retention-20261125-1016\<机器人>\config.yaml`。
   - 插件部署时的健康检查记录在 `hermes/health-20261125.json`。
   - 台式机上合并前旧 SOUL 的备份在 `%LOCALAPPDATA%\hermes\backups\qa-20261125\<机器人>\SOUL.md`，`5560dd3b` 之前那版在 `%LOCALAPPDATA%\hermes\backups\soul-20261124-1843\`。
-  - 2026-11-29 通路验证时，按你的决定把 bot4 的模型换成 `gpt-6.2-sol`（思考强度照旧 xhigh），`.env` 里的 key 是你换的新 key，换之前整份 `.env` 拷在同目录 `.env.bak-s0`。bot4 的群配置测完已撤掉，测试前的 config 备份在 `%LOCALAPPDATA%\hermes\backups\s0-20261129-1017\bot4\config.yaml`。另外 3 个机器人没动。
+  - 2026-11-29 通路验证时，按你的决定把 bot4 的模型换成 `gpt-6.2-sol`（思考强度照旧 xhigh），换了一次 key，换之前整份 `.env` 拷在同目录 `.env.bak-s0`。bot4 的群配置测完已撤掉，测试前的 config 备份在 `%LOCALAPPDATA%\hermes\backups\s0-20261129-1017\bot4\config.yaml`。
+  - **2026-11-29 12:43 起，4 个机器人都用 `gpt-6.2-sol`，共用你 12:40 前后新开的那个 key**（决策第 133 条）。思考强度照旧 xhigh，SOUL、插件没动。
+    - 只改了两处：每个机器人 `config.yaml` 第 85 行的 `model.default`（bot4 原来就是 gpt-6.2-sol），以及 `.env` 里 `LAOGOU_KIRO_API_KEY` 那一行。四个机器人的 `model.key_env` 都指向这个变量。
+    - 改前的 config 在 `%LOCALAPPDATA%\hermes\backups\gpt-20261129-1240\<机器人>\config.yaml`，sha256 前 16 位：default `9b1f5ed5a5ada269`、bot2 `e28ccf44cc787afa`、bot3 `baa46b6f31cdb34d`、bot4 `d1d06ecdabd5930a`。改前的 `.env` 在各自目录的 `.env.bak-gpt-20261129-1240`，里面是旧 key，确定不用了可以自己删。
+    - 用的脚本在 `hermes/switch-gpt/`：`backup_cfg.py`、`set_model.py`、`set_key.ps1`（你自己粘贴 key，输入不显示）、`peek_models.py`（只读，不打印密钥）。
+    - 私聊版 SOUL 是在 Claude 上调的，换 GPT 以后私聊答疑没做回归测。
+    - **只退模型**：把备份的 `config.yaml` 原样拷回，再重启、跑 `health.py`（步骤照下面「回滚」第 2、4 步，重启用 `restart.ps1`）。不用 `deploy.py`，它不管 config。
+
+      ```bash
+      ssh win '$h="$env:LOCALAPPDATA\hermes"; foreach($p in "default","bot2","bot3"){ $d = if($p -eq "default"){$h}else{"$h\profiles\$p"}; Copy-Item "$h\backups\gpt-20261129-1240\$p\config.yaml" "$d\config.yaml" -Force }'
+      ```
+
+    - **退 key**：把 `.env.bak-gpt-20261129-1240` 拷回 `.env`。旧 key 要是已经在中转站作废了，退回去也用不了，这时只退模型、key 留新的。
 - **插件的作用**：每条转发进来的聊天记录各开一个会话，几条转发可以同时答。你直接打的纯文字，接到最近那条转发的会话里。引用机器人某条答复再打字的，按被引用的文字找到它属于哪个会话。
 - **插件放在哪**：插件、`deploy.py`、`restart.ps1`、`health.py`、`check_compat.py` 在台式机的 `%LOCALAPPDATA%\hermes\plugins\qq-forward-threads\` 下各有一份。
 - **`hermes update` 之后**：先跑一遍 `check_compat.py`，退出码是 1 就先别重启，或者先停用插件，修好再说。
@@ -339,5 +351,9 @@ python3 -I pipeline/merge_mineru.py
 
 19. ~~**准备会话 0 的测试群**~~：已准备、已测完（2026-11-29 会话 0 第二轮），8 项都有结论，bot4 在群里能收能发，记录在 `群聊/通路验证.md`。bot4 的群配置已撤掉，12:05 实测：小号在测试群 @ 它不回，你私聊它照常回（gpt-6.2-sol 加新 key）。剩下你要做的：
     - 「答疑测试群」留着，会话 4 部署前还要用；bot4 先别拉进别的群。
-    - bot4 现在是 `gpt-6.2-sol` 加你换的新 key。新测试集是用 Sonnet 验收的（第 63 条），换了模型要不要重跑验收，部署前定。
-    - 换 key 前整份 bot4 `.env` 拷在台式机 `%LOCALAPPDATA%\hermes\profiles\bot4\.env.bak-s0`（有旧 key 和 bot4 的其他密钥），确定不用了可以自己删掉。新 key 在聊天里贴过一次，介意的话去中转站作废重开，再用同一个脚本换（命令见 `群聊/通路验证.md`「台式机上的脚本怎么用」的 `set_key.ps1`）。
+    - ~~bot4 换了模型要不要重跑验收~~：已定，在 GPT 上重跑（第 132 条，会话 10），打分见第 20 条。
+    - 换 key 前整份 bot4 `.env` 拷在台式机 `%LOCALAPPDATA%\hermes\profiles\bot4\.env.bak-s0`（有旧 key 和 bot4 的其他密钥），确定不用了可以自己删掉。在聊天里贴过的那个 key 已经不用了（12:40 前后你重开了一个，4 个机器人都换上了），要是还没在中转站作废，可以去作废。
+20. **会话 4 部署前要你定、要你做的**（2026-11-29 换 GPT 之后）：
+    - **给 GPT 跑的新测试集打分**：会话 10 跑完 30 道会开打分页，标准照第 66 条。打完告诉 agent 汇总，过线才进会话 4。
+    - **key 和额度**：第 55 条要给 bot4 单独开 key、设额度上限；现在 4 个机器人共用一个 key（第 133 条），额度也是共用的。要不要给 bot4 单独开，部署前定。
+    - 私聊的 3 个机器人换 GPT 后没做回归测，私聊答得不对劲就告诉 agent，回滚方法见上面「Hermes 现状和回滚」。
