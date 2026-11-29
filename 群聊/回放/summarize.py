@@ -25,13 +25,15 @@ runs/<label>/*/meta.json。每道一份回复，过线照第 66 条：答错不�
 --tag 读 打分-新测试集-<tag>.json 和 新测试集-<tag>/来源.json；--vs base 和会话 9 那次（不带 tag 的）逐题对照；
 --tuned 列出之后按批注调过提示词的题，单独算一遍（过线照旧按 30 道算）。
 """
-import argparse, json, statistics, sys, time
+import argparse, json, re, statistics, sys, time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 GRADES = ("能直接发", "要小改", "答错了")
+# 第 1 条（text.txt，QQ 里按纯文字发）里的 LaTeX：\( \[ 定界符、常见命令、$。比 machine_check 只认 \( \[ 宽一点
+LATEX = re.compile(r"\\[\(\)\[\]]|\\(?:frac|dfrac|tfrac|sqrt|omega|Omega|pi|alpha|beta|tau|theta|infty|cdot|times|left|right|mathrm|text|operatorname|lim|sum|int)(?![A-Za-z])|\$")
 
 def bj(fmt):
     """北京时间（这台 Mac 的时区不是北京）。"""
@@ -79,6 +81,11 @@ def main_single(a):
     grade = {qid: (scores.get(qid) or {}).get("grade") for qid in qs}
     notes = {qid: scores[qid]["note"] for qid in qs if (scores.get(qid) or {}).get("note", "").strip()}
     misread = [qid for qid in qs if (scores.get(qid) or {}).get("misread")]
+    def first_text(lab, qid):
+        f = HERE / "runs" / lab / qid / f"t{len(metas[qid]['turns'])}" / "render" / "text.txt"
+        return f.read_text(encoding="utf-8") if f.exists() else ""
+    latex = {qid: sorted(set(LATEX.findall(first_text(label, qid)))) for qid in qs}
+    latex = {qid: v for qid, v in latex.items() if v}
     unfinished = [qid for qid in qs if not grade[qid]]
     n = len(qs) - len(unfinished)
     ok, fix, bad = (sum(1 for g in grade.values() if g == k) for k in GRADES)
@@ -106,7 +113,11 @@ def main_single(a):
            f"| 答错 | {bad} 道 | ≤ 1 道 | {'是' if p_bad else '否'} |",
            f"| 能直接发 | {ratio(ok, len(qs))} | ≥ {need_ok} 道（70%） | {'是' if p_ok else '否'} |",
            f"| 要小改 | {ratio(fix, len(qs))} | — | — |",
-           f"| 看错图 | {len(misread)} 道{'：' + '、'.join(misread) if misread else ''} | — | — |", ""]
+           f"| 看错图 | {len(misread)} 道{'：' + '、'.join(misread) if misread else ''} | — | — |",
+           f"| 第 1 条写了 LaTeX | {len(latex)} 道{'：' + '、'.join(latex) if latex else ''} | — | — |", ""]
+    if latex:
+        out += ["第 1 条在 QQ 里按纯文字发，LaTeX 会原样显示（`unicode_fix` 不转）。逐道列出命中的写法：", ""]
+        out += [f"- {qid}（{grade[qid] or '没打'}）：" + "、".join(f"`{x}`" for x in v) for qid, v in latex.items()] + [""]
     if tuned:
         rest = [qid for qid in qs if qid not in tuned]
         r_ok, r_fix, r_bad = (sum(1 for qid in rest if grade[qid] == k) for k in GRADES)

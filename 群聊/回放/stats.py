@@ -84,6 +84,7 @@ def main():
     ap.add_argument("label")
     ap.add_argument("--compare", help="另一组同题的回放（比如 high 对照），并排列用时和 token")
     ap.add_argument("--no-mech", action="store_true")
+    ap.add_argument("--out", help="写到别的文件（默认 回放-<label>.md）；拿新机检规则重算旧轮次时用，免得改掉已提交的那份")
     a = ap.parse_args()
     run, rows = load(a.label)
     rawdir = Path(tempfile.mkdtemp(prefix=f"stats-{a.label}-"))
@@ -199,8 +200,9 @@ def main():
     out += ["## 机检问题（machine_check.py 的规则）", ""]
     det = [f"- {m['id']} 第 {i} 轮：{p}" for m, i, t in turns for p in t["mech"]]
     out += (det or ["- 无"]) + [""]
-    (HERE / f"回放-{a.label}.md").write_text("\n".join(out), encoding="utf-8")
-    print(f"回放-{a.label}.md", len(turns), "轮", len(det), "条机检问题", len(bad), "条解析/出图问题")
+    dest = Path(a.out) if a.out else HERE / f"回放-{a.label}.md"
+    dest.write_text("\n".join(out), encoding="utf-8")
+    print(dest.name, len(turns), "轮", len(det), "条机检问题", len(bad), "条解析/出图问题")
 
 
 if __name__ == "__main__":
