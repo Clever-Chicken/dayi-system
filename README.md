@@ -182,7 +182,7 @@ python3 -I pipeline/merge_mineru.py
     - 改前的 config 在 `%LOCALAPPDATA%\hermes\backups\gpt-20261129-1240\<机器人>\config.yaml`，sha256 前 16 位：default `9b1f5ed5a5ada269`、bot2 `e28ccf44cc787afa`、bot3 `baa46b6f31cdb34d`、bot4 `d1d06ecdabd5930a`。改前的 `.env` 在各自目录的 `.env.bak-gpt-20261129-1240`，里面是旧 key，确定不用了可以自己删。
     - 用的脚本在 `hermes/switch-gpt/`：`backup_cfg.py`、`set_model.py`、`set_key.ps1`（你自己粘贴 key，输入不显示）、`peek_models.py`（只读，不打印密钥）。
     - 私聊版 SOUL 是在 Claude 上调的，换 GPT 以后私聊答疑没做回归测。
-    - **只退模型**：把备份的 `config.yaml` 原样拷回，再重启、跑 `health.py`（步骤照下面「回滚」第 2、4 步，重启用 `restart.ps1`）。不用 `deploy.py`，它不管 config。
+    - **只退模型**：把备份的 `config.yaml` 原样拷回，再重启、跑 `health.py`。拷工具、记 pid、跑健康检查照下面「回滚」第 1、2、4 步，第 1 步把 `restart.ps1`、`health.py` 拷到 `%TEMP%\hermes\`；重启用第 3 步的第二条命令（`restart.ps1`），不跑第一条 `deploy.py rollback`，它不管 config，还会退掉 SOUL 和插件。
 
       ```bash
       ssh win '$h="$env:LOCALAPPDATA\hermes"; foreach($p in "default","bot2","bot3"){ $d = if($p -eq "default"){$h}else{"$h\profiles\$p"}; Copy-Item "$h\backups\gpt-20261129-1240\$p\config.yaml" "$d\config.yaml" -Force }'
