@@ -18,6 +18,14 @@ render_reply.py 写 text.txt 前也调它。
   _x、^x 只认 ±∞、一个数或一个字母，而且上限后面得是空白、行尾或汉字：∫₀^2π、∫₀^T/2、∫₀^t₀ 这种认不全的不转。
   限里的 0₋、0_-、0^- 写成 0⁻（0₊ 同理）。
 - 0₋、0₊ 写成 0⁻、0⁺（前面紧挨数字或小数点的不转）。
+- 行内的 \\( … \\)、\\[ … \\] 去掉定界符，里面的 LaTeX 换成 Unicode（会话 10，决策第 139 条：GPT 有时在第 1 条写 LaTeX）：
+  - 希腊字母、∞ ≤ ≥ ≠ ≈ ± → · × 这类符号命令换成字符，\\quad 换成空格，\\sin、\\arccos、\\lim 这类函数名去掉反斜杠；
+  - \\sqrt5、\\sqrt{2} 写成 √5、√2，根号里不止一个数或字母的加括号 √(s+1)；
+  - \\frac{a}{b}（\\dfrac、\\tfrac 同）写成 a/b，分子分母带加减号的各自加括号，前后挨着字母、数字或括号的整个加括号；
+  - ^{…}、^x 每个字符都有上标时写成上标（e^{-2t} → e⁻²ᵗ），否则写成 ^(…)；_{…}、_x 同理写下标，没有下标字符的写成 _…；
+    已经是 ^( 的照旧；
+  - \\text{…}、\\mathrm{…}、\\operatorname{…} 只留里面的字，\\left、\\right 去掉。
+  换完还剩反斜杠命令或花括号的（cases、boxed 这类），这一段原样留着，记进 skipped。不认 $…$。
 Σ、lim、下标这几种程序判断不准，不转。转两遍和转一遍结果一样。
 """
 from __future__ import annotations
@@ -105,8 +113,91 @@ def _fracs(line: str, skipped: list[str]) -> str:
     return "".join(out)
 
 
+# ---- \( \)、\[ \] 里的 LaTeX（决策第 139 条）----
+_MATH = re.compile(r"\\\((.+?)\\\)|\\\[(.+?)\\\]")
+_GREEK = {"alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "varepsilon": "ε", "zeta": "ζ", "eta": "η",
+          "theta": "θ", "vartheta": "θ", "lambda": "λ", "mu": "μ", "nu": "ν", "xi": "ξ", "pi": "π", "rho": "ρ", "sigma": "σ",
+          "tau": "τ", "phi": "φ", "varphi": "φ", "chi": "χ", "psi": "ψ", "omega": "ω", "Gamma": "Γ", "Delta": "Δ", "Theta": "Θ",
+          "Lambda": "Λ", "Xi": "Ξ", "Pi": "Π", "Sigma": "Σ", "Phi": "Φ", "Psi": "Ψ", "Omega": "Ω"}
+_SYMS = {"infty": "∞", "cdot": "·", "times": "×", "le": "≤", "leq": "≤", "ge": "≥", "geq": "≥", "ne": "≠", "neq": "≠",
+         "approx": "≈", "pm": "±", "mp": "∓", "to": "→", "rightarrow": "→", "Rightarrow": "⇒", "leftrightarrow": "↔",
+         "Leftrightarrow": "⇔", "ast": "∗", "partial": "∂", "sum": "Σ", "int": "∫", "in": "∈", "angle": "∠", "prime": "′",
+         "ldots": "…", "cdots": "⋯", "dots": "…", "therefore": "∴", "because": "∵", "quad": " ", "qquad": " "}
+_FUNCS = {"sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "ln", "log",
+          "exp", "lim", "max", "min", "arg", "det", "Re", "Im", "sgn"}
+_SUP_OF = {v: k for k, v in SUP.items()} | {"-": "⁻"}
+_SUB_OF = {v: k for k, v in SUB.items()} | {"-": "₋"}
+_GROUP = r"\{([^{}]*)\}"
+_FRACCMD = re.compile(r"\\[dt]?frac\s*" + _GROUP + r"\s*" + _GROUP)
+_SQRT = re.compile(r"\\sqrt\s*(?:" + _GROUP + r"|([0-9A-Za-zα-ωΑ-Ω]))")
+_STRIP = re.compile(r"\\(?:text|mathrm|operatorname|mathbf|mathit|boldsymbol|rm)\s*" + _GROUP)
+_WORD = re.compile(r"\\([A-Za-z]+)( (?=[0-9A-Za-zα-ωΑ-Ω]))?")   # 后面那个空格只在希腊字母后去掉（\omega t → ωt）
+_SCRIPT = re.compile(r"([\^_])(?:" + _GROUP + r"|([^({\s]))")
+
+
+def _paren(x: str) -> str:
+    return x if re.fullmatch(r"[0-9A-Za-zα-ωΑ-Ω.′√]+", x) else f"({x})"
+
+
+def _tex_to_text(tex: str) -> str | None:
+    """一段数学模式里的 LaTeX 换成 Unicode；有认不得的就返回 None。"""
+    t = tex
+    for _ in range(5):
+        t2 = _STRIP.sub(lambda m: m.group(1), t)
+        t2 = re.sub(r"\\(?:left|right)\s*", "", t2)
+        t2 = re.sub(r"\\[,;:!]", "", t2).replace("\\ ", " ")
+        def word(m: re.Match) -> str:
+            w, sp = m.group(1), m.group(2) or ""
+            if w in _GREEK:
+                return _GREEK[w]
+            if w in _SYMS:
+                return _SYMS[w] + sp
+            if w in _FUNCS:
+                return w + sp
+            return m.group(0)
+        t2 = _WORD.sub(word, t2)
+        t2 = _SQRT.sub(lambda m: "√" + (_paren(m.group(1)) if m.group(1) is not None else m.group(2)), t2)
+
+        def frac(m: re.Match) -> str:
+            a, b = m.group(1).strip(), m.group(2).strip()
+            a = a if re.fullmatch(r"[^+\-−\s]+", a) else f"({a})"
+            b = b if re.fullmatch(r"[^+\-−\s/]+", b) else f"({b})"
+            prev = t2[m.start() - 1] if m.start() else ""
+            nxt = t2[m.end()] if m.end() < len(t2) else ""
+            wrap = prev.isalnum() or _has(")]", prev) or nxt.isalnum() or _has("([√", nxt)
+            return f"({a}/{b})" if wrap else f"{a}/{b}"
+        t2 = _FRACCMD.sub(frac, t2)
+
+        def script(m: re.Match) -> str:
+            mark, body = m.group(1), m.group(2) if m.group(2) is not None else m.group(3)
+            table = _SUP_OF if mark == "^" else _SUB_OF
+            if body and all(c in table for c in body):
+                return "".join(table[c] for c in body)
+            if mark == "^":
+                return "^∞" if body == "∞" else f"^({body})"
+            return "_" + body
+        t2 = _SCRIPT.sub(script, t2)
+        if t2 == t:
+            break
+        t = t2
+    if "\\" in t or "{" in t or "}" in t:
+        return None
+    return re.sub(r" {2,}", " ", t).strip()
+
+
+def _latex(line: str, skipped: list[str]) -> str:
+    def rep(m: re.Match) -> str:
+        got = _tex_to_text(m.group(1) if m.group(1) is not None else m.group(2))
+        if got is None:
+            skipped.append(m.group(0))
+            return m.group(0)
+        return got
+    return _MATH.sub(rep, line)
+
+
 def fix_line(line: str, skipped: list[str] | None = None) -> str:
     skipped = [] if skipped is None else skipped
+    line = _latex(line, skipped)
     line = _integrals(line)
     line = _ZERO.sub(lambda m: "0⁻" if m.group(1) == "₋" else "0⁺", line)
     return _fracs(line, skipped)

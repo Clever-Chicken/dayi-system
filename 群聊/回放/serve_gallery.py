@@ -2,7 +2,7 @@
 
     python3 -I 群聊/回放/serve_gallery.py [端口，默认 8771]
 
-然后在内置浏览器里开 http://127.0.0.1:8771/ （跳到最新的图集页：PAGES 里第一个存在的，会话 9 第二轮起是 图集-会话9-s11.html；
+然后在内置浏览器里开 http://127.0.0.1:8771/ （跳到最新的图集页：PAGES 里第一个存在的，会话 10 第二轮起是 图集-会话10-g2.html；
 几页都能直接按路径开）。页面里有学生照片、昵称和原话，只在本机看。
 只给：图集页本身（PAGES 里的几页）、data/days/resources/（题图）、群聊/题集/img/（模拟题的图）、群聊/回放/runs/*/…/render/card.png（卡片）。
 别的路径一律 404，不列目录；只收 Host 是 127.0.0.1 或 localhost 的请求。没有写接口。
@@ -13,7 +13,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-PAGES = ("/群聊/回放/图集-会话9-s11.html", "/群聊/回放/图集-会话8-s9.html", "/群聊/回放/图集-会话8.html", "/群聊/回放/图集-会话7.html", "/群聊/回放/图集-会话6.html")   # 新的在前，/ 跳到第一个存在的
+PAGES = ("/群聊/回放/图集-会话10-g2.html", "/群聊/回放/图集-会话9-s11.html", "/群聊/回放/图集-会话8-s9.html", "/群聊/回放/图集-会话8.html", "/群聊/回放/图集-会话7.html", "/群聊/回放/图集-会话6.html")   # 新的在前，/ 跳到第一个存在的
 
 
 def latest():

@@ -318,6 +318,16 @@ UNICODE_CASES = [
     ("∫_0^t f，∫₀^t 的", "∫[0→t] f，∫[0→t] 的"),
     ("½|X(ω)|²，½√2，√½，a÷½，2×½", "(1/2)|X(ω)|²，(1/2)√2，√(1/2)，a÷(1/2)，2×(1/2)"),
     ("½·x，=½，x ½ y", "1/2·x，=1/2，x (1/2) y"),
+    # 会话 10（决策第 139 条）：第 1 条里的 \( \)、\[ \]。前三条是 GPT 回放里的原句（test-41、test-57、试跑的 test-48）
+    (r"对，\(T=1.5\) 时重叠相加会形成平台", "对，T=1.5 时重叠相加会形成平台"),
+    (r"\(H(e^(j2π/3))=0,\quad H(e^(jπ/3))=e^(−jπ/2)\)", "H(e^(j2π/3))=0, H(e^(jπ/3))=e^(−jπ/2)"),
+    (r"你在 \(\omega=\pi\) 时，峰值为 \(2\sqrt5\)，位置是 \(\omega=\arccos(5/6)\)", "你在 ω=π 时，峰值为 2√5，位置是 ω=arccos(5/6)"),
+    (r"标成 \(H(e^{j\pi/2})\)，\(e^{-2t}u(t)\)", "标成 H(e^(jπ/2))，e⁻²ᵗu(t)"),
+    (r"\(\frac{1}{2}X(j\omega)\)，\(\frac{1}{s+1}\)，\(=\frac{4}{5}\)，\(\left(\frac{1}{2}\right)^n\)", "(1/2)X(jω)，1/(s+1)，=4/5，(1/2)ⁿ"),
+    (r"\[ x(t)=\sin(\omega_0 t) \]，\(a \le b\)，\(y_{zs}(t)\)", "x(t)=sin(ω₀ t)，a ≤ b，y_zs(t)"),
+    (r"\(\sqrt{s+1}\)，\(\int_0^\infty e^{-t}dt\)", "√(s+1)，∫[0→∞] e⁻ᵗdt"),
+    (r"\(\begin{cases}1\\0\end{cases}\) 认不得的原样留着", r"\(\begin{cases}1\\0\end{cases}\) 认不得的原样留着"),
+    (r"路径 C:\temp、正文里的 \sin 不动", r"路径 C:\temp、正文里的 \sin 不动"),
 ]
 
 
@@ -331,6 +341,9 @@ def run_unicode() -> list[dict]:
     got, changes = unicode_fix.fix_text("第一行 ½F\n第二行不动\n∫₀¹ x")
     rows.append({"name": "多行：只记改了的行，行号从 1 数", "ok": [c["line"] for c in changes] == [1, 3]
                  and changes[0]["after"] == "第一行 (1/2)F", "changes": changes})
+    got, changes = unicode_fix.fix_text(r"\(\boxed{x=1}\) 和 \(x=2\)")
+    rows.append({"name": "LaTeX 认不得的那段原样留着、记进 skipped，同一行认得的照转", "ok": got == r"\(\boxed{x=1}\) 和 x=2"
+                 and changes and changes[0].get("skipped") == [r"\(\boxed{x=1}\)"], "changes": changes})
     return rows
 
 
