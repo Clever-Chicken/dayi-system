@@ -8,7 +8,7 @@
 - 冲激箭长：只有冲激、箭长都一样的在 ARROW_CM 里。
 - 横轴两端离最外的墨和字（让给横轴名的不算）超过 SPAN_CM 警告；伸过最外的字不到 CLEAR_CM[0] 报。
 - 空档：投影之间连续超过 BREAK_CM 报，有断轴斜线的超过 CUT_CM 报断口。
-- 刻度数：贴着横轴那一行相邻两个数的字框隔不到 NUM_GAP_CM 报。
+- 刻度数：贴着横轴那一行相邻两个数的字框隔不到 NUM_GAP_CM 报（叠过 2pt 的不报，留给 check_overlap 的「字近」）。
 - 斜线分式：公式里写成 a/b 的报，波哥的图写 \\dfrac。
 - 卡片宽：图宽超过 CARD_CM 时卡片里会按比例缩小，字跟着变小，报缩到多少。
 要 pymupdf；没装就不量（render_reply.py 在报告里写「没跑」）。
@@ -38,6 +38,7 @@ AXIS_KINDS = COORD_KINDS - {"polezero"}   # 零极点的纵轴另裁
 RISE_CM, CLEAR_CM, SLACK_CM, ARROW_CM = (0.45, 0.6), (0.1, 0.2), 0.15, (1.16, 1.59)
 SPAN_CM, BREAK_CM, CUT_CM, NUM_GAP_CM, NAME_GAP_CM, GROUP_TOL = 1.6, 3.0, 1.5, 0.1, 0.15, 0.05   # GROUP_TOL 同波哥画图 skill
 ROW_CM = 0.4   # 贴着横轴那一行数离轴不超过 ROW_CM
+XTICK_CM = 0.15   # 刻度挤自动修的目标：贴着横轴那一行相邻两个数的字框隔约 0.15 cm（同「刻度数」那行的提示）
 BLACK, RED, SOLID = (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (None, "", "[] 0")   # SOLID：PDF 实线的 dashes
 _COMMENT = re.compile(r"(?<!\\)%.*")
 _MATH = re.compile(r"\(\$[^$]*\$\)|\$([^$]+)\$|\\\((.+?)\\\)")   # 头一支是 calc 的坐标 ($(a)!1/3!(b)$)，不是公式
@@ -148,7 +149,9 @@ def _runs(boxes: list[tuple[float, float]], lo: float, hi: float) -> list[tuple[
 def frame_lines(labels: list[tuple], draws: list[dict], axes: tuple, pointwise: bool = False, over: tuple | None = None,
                 hints: list | None = None) -> list[str]:
     """横轴两端（空白、伸过端头的字）、两根轴上的空档和断口、贴着横轴那一行相邻数的间距。pointwise：逐点对照的图，空档只警告。
-    hints：给了的话，横轴哪端伸得不够往里记 {"what": "xaxis", "side": "left"/"right", "cm": 要伸长几厘米, "axis_cm": 横轴量出来多长}。"""
+    hints：给了的话，横轴哪端伸得不够往里记 {"what": "xaxis", "side": "left"/"right", "cm": 要伸长几厘米, "axis_cm": 横轴量出来多长}；
+    贴着横轴那一行有相邻两个数的字框隔不到 XTICK_CM（叠着的也算）时记 {"what": "xtick", "pairs": [[字框间距, 中心距], …]（厘米，只列不够的），
+    "texts": 这一行的字, "y_cm": [这一行上沿, 下沿]（离页顶）, "axis_cm": 横轴量出来多长}，figure_fix.py 按它算横向单位要放大几倍。"""
     (_, vhead, vtip, _), (_, hhead, htip, _) = axes
     x0, y0, pt = vtip.x, htip.y, lambda v: v * PT_PER_CM
     straight = [d for d in draws if d["type"] == "s" and d.get("color") == BLACK and d.get("dashes") in SOLID
@@ -196,6 +199,13 @@ def frame_lines(labels: list[tuple], draws: list[dict], axes: tuple, pointwise: 
         gap, pair = min(near)
         lines.append(f"不合 刻度数：{pair}的字框只隔 {gap:.2f} cm，横向拉宽到约 0.15 cm" if gap < NUM_GAP_CM
                      else f"通过 刻度数：相邻两个数最近隔 {gap:.2f} cm（{pair}）")
+    if hints is not None:   # 刻度挤自动修用：叠过 2pt 的（上面「刻度数」跳过的）也算，拉宽后间距 = 原间距 + (倍数 − 1) × 中心距
+        tight = [(round(_cm(c.x0 - b.x1), 3), round(_cm((c.x0 + c.x1 - b.x0 - b.x1) / 2), 3))
+                 for (k, _, _, b), (m, _, _, c) in zip(line, line[1:]) if k == m and min(b.y1, c.y1) > max(b.y0, c.y0)]
+        if tight := [[g, d] for g, d in tight if g < XTICK_CM and d > 0]:
+            hints.append({"what": "xtick", "pairs": tight, "texts": sorted({t for _, _, t, _ in line}),
+                          "y_cm": [round(_cm(min(w[3].y0 for w in line)), 3), round(_cm(max(w[3].y1 for w in line)), 3)],
+                          "axis_cm": round(_cm(right - left), 3)})
     return lines
 
 
@@ -207,7 +217,7 @@ def slashes(body: str) -> list[str]:
 
 
 def check(pdf: Path, template: str, body: str = "", hints: list | None = None) -> list[str]:
-    """一张图的结论行，「不合」「警告」开头的是问题。hints 见 axis_lines、frame_lines：能自动修的两类（轴名、横轴两端）。"""
+    """一张图的结论行，「不合」「警告」开头的是问题。hints 见 axis_lines、frame_lines：能自动修的三类（轴名、横轴两端、刻度挤）。"""
     kind = KIND.get(template, "")
     page, draws, axes = _open(pdf)
     width, height = _cm(page.rect.width), _cm(page.rect.height)

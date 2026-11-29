@@ -388,6 +388,7 @@ def run_figfix(keep: Path) -> list[dict]:
     rows.append({"name": "参数是宏不修", "ok": body is None and bool(why), "why": why})
     body, _, why = figure_fix.patch(one, [{"what": "name", "cm": 0.3, "top_cm": 300.0}])
     rows.append({"name": "量出来的单位不对劲不修", "ok": body is None and "不对劲" in why, "why": why})
+    rows += run_xtick_pure()
     import render_reply
     if not render_reply.HAVE_PYMUPDF:
         rows.append({"name": "编译后重查（没装 pymupdf，跳过）", "ok": True, "skipped": True})
@@ -396,11 +397,74 @@ def run_figfix(keep: Path) -> list[dict]:
         rep = render_reply.render_reply(f"结论。\n<<<CARD\n@@ 看图\n<<<FIG {tpl}\n{fig}\nFIG>>>\nCARD>>>", keep / kind)
         f = rep["figures"][0]
         af = f.get("autofix") or {}
-        left = figure_fix.targeted((f.get("checks") or {}).get("problems") or [])
+        left = figure_fix.targeted((f.get("checks") or {}).get("problems") or [], (), ("name", "xaxis"))
         rows.append({"name": f"编译后重查：{kind}", "ok": bool(af.get("kept")) and not left and f.get("ok")
                      and any(p.startswith(f"不合 {kind[:2]}") for p in af.get("before", [])) and (keep / kind / "build" / "fig1.orig.pdf").is_file(),
                      "changes": af.get("changes"), "why": af.get("why"), "left": left})
+    for kind, (fig, want) in TICK_FIGS.items():
+        d = keep / f"刻度-{kind}"
+        rep = render_reply.render_reply(f"结论。\n<<<CARD\n@@ 看图\n<<<FIG impulse\n{fig}\nFIG>>>\nCARD>>>", d)
+        f = rep["figures"][0]
+        af = f.get("autofix") or {}
+        ch = af.get("changes") or []
+        got = {"kept": af.get("kept"), "x": any(c.startswith("x ") for c in ch), "ends": any(c.startswith(("xmin", "xmax")) for c in ch),
+               "capped": any("为止" in c for c in ch), "why": af.get("why") or ""}
+        ok = f.get("ok") and all(got[k] == v for k, v in want.items() if k != "why") and want.get("why", "") in got["why"] \
+            and (keep / f"刻度-{kind}" / "build" / "fig1.orig.pdf").is_file() == bool(want["kept"]) \
+            and any(figure_fix.kind(p) == "xtick" or p.startswith("不合 字近") for p in af.get("before", []))
+        if want["kept"]:   # 留了新图：真改了的几类不再报
+            ok = ok and not figure_fix.targeted((f.get("checks") or {}).get("problems") or [], (), ("name", "xaxis", "xtick"))
+        rows.append({"name": f"刻度挤，编译后重查：{kind}", "ok": bool(ok), "changes": ch, "why": got["why"][:200], "seconds": af.get("seconds")})
     return rows
+
+
+def _ticks(ks) -> str:
+    return "\n".join(f"  \\node[numlbl, below] at ({k},0) {{${'-' if k < 0 else ''}0.{abs(k)}\\pi$}};" for k in ks)
+
+
+def _tickfig(xmin: str, xmax: str, ks) -> str:
+    """一排冲激，横轴刻度 0.1π、0.2π… 隔 0.6 cm 写，字框叠在一起（会话 0 第二轮仿 test-39 编的）。"""
+    return (f"\\begin{{tikzpicture}}[x=0.6cm, y=1.2cm]\n  \\examaxis{{{xmin}}}{{{xmax}}}{{-0.3}}{{1.4}}{{$\\omega$}}{{$X(\\omega)$}}\n  "
+            + "".join(f"\\impup{{{k}}}{{1}}" for k in ks) + "\n  \\node[numlbl, below left] at (0,0) {$0$};\n" + _ticks(ks) + "\n\\end{tikzpicture}")
+
+
+_SIX, _TWELVE = range(1, 7), [k for k in range(-6, 7) if k]
+TICK_FIGS = {   # 名字: (主体, 期望)。期望的 why 是要包含的字
+    "修好": (_tickfig("-0.6", "7.4", _SIX), {"kept": True, "x": True, "ends": False, "capped": False}),
+    "修不好（放到 9 cm 还挤）": (_tickfig("-7.4", "7.4", _TWELVE), {"kept": False, "x": True, "capped": True, "why": "重编后还报"}),
+    "和横轴两端同时报": (_tickfig("-0.6", "6.15", _SIX), {"kept": True, "x": True, "ends": True}),
+    "和横轴两端同时报、拉不开只修横轴两端": (_tickfig("-7", "7.2", _TWELVE), {"kept": True, "x": False, "ends": True, "why": "刻度挤没修"}),
+}
+
+
+def run_xtick_pure() -> list[dict]:
+    """刻度挤的纯函数：算倍数、9 cm 封顶、和 xmin/xmax 合并、x 不是写死的 cm 不修、认横轴刻度之间的字近。"""
+    rows = []
+    pic = "\\begin{tikzpicture}[x=1cm,y=2cm, xshift=2pt]\n\\examaxis{-1}{4}{-0.5}{1.5}{$t$}{$x(t)$}\n\\end{tikzpicture}"
+    tick = {"what": "xtick", "pairs": [[0.05, 1.0], [-0.1, 1.0]], "texts": ["1", "2", "3"], "y_cm": [3.0, 3.4], "axis_cm": 5.0}
+    f = figure_fix.plan(pic, [tick])
+    rows.append({"name": "刻度挤：x 放大到每对都隔 0.15 cm（1.25 倍），xshift 不动", "ok": f.body is not None and "[x=1.25cm,y=2cm, xshift=2pt]" in f.body
+                 and f.tried == {"xtick"}, "changes": f.changes})
+    f = figure_fix.plan(pic, [{**tick, "axis_cm": 8.5}])
+    rows.append({"name": "刻度挤：放不下只放到 9 cm", "ok": f.body is not None and "x=1.058cm" in f.body and "为止" in f.changes[0], "changes": f.changes})
+    f = figure_fix.plan(pic, [{**tick, "axis_cm": 9.0}])
+    rows.append({"name": "刻度挤：已到 9 cm 不改", "ok": f.body is None and "放不开" in f.why, "why": f.why})
+    f = figure_fix.plan(pic, [tick, {"what": "xaxis", "side": "right", "cm": 0.5, "axis_cm": 5.0}])
+    rows.append({"name": "刻度挤：和横轴右端合在一次改", "ok": f.body is not None and "\\examaxis{-1}{4.5}" in f.body and "x=1.25cm" in f.body
+                 and f.tried == {"xaxis", "xtick"}, "changes": f.changes})
+    f = figure_fix.plan(pic, [{**tick, "axis_cm": 8.2}, {"what": "xaxis", "side": "right", "cm": 0.1, "axis_cm": 8.2}])
+    rows.append({"name": "刻度挤：同时报、9 cm 估计不够就不拉宽，只修横轴两端", "ok": f.body is not None and "x=1cm" in f.body
+                 and f.tried == {"xaxis"} and "刻度挤没修" in f.why, "why": f.why})
+    for name, body in (("没写 x=", pic.replace("x=1cm,", "")), ("x 不是 cm", pic.replace("x=1cm", "x=10mm")),
+                       ("scope 里另有 x=", pic.replace("\\end{tikzpicture}", "\\begin{scope}[x=2cm]\\end{scope}\n\\end{tikzpicture}"))):
+        f = figure_fix.plan(body, [tick])
+        rows.append({"name": f"刻度挤：{name}不修", "ok": f.body is None and "刻度挤没修" in f.why, "why": f.why})
+    near = "不合 字近：「1」和「2」在 (1.00 cm, 3.20 cm)，墨隔 0.000 cm，要 ≥ 0.075 cm"
+    rows.append({"name": "刻度挤：横轴刻度之间的字近认得出，别处同名的字近不算",
+                 "ok": figure_fix.kind(near, [tick]) == "xtick" and figure_fix.kind(near.replace("3.20", "1.20"), [tick]) is None
+                 and figure_fix.kind(near) is None and figure_fix.kind("不合 刻度数：「1」和「2」") == "xtick"})
+    rows.append({"name": "刻度挤：只报了轴名时不带上 xtick 的 hint",
+                 "ok": figure_fix.wanted(["不合 轴名：x"], [tick, {"what": "name", "cm": 0.1, "top_cm": 3}]) == [{"what": "name", "cm": 0.1, "top_cm": 3}]})
     return rows
 
 

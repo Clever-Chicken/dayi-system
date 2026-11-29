@@ -40,7 +40,7 @@ except ImportError:
 
 
 def run_checks(pdf: Path, template: str, body: str) -> dict:
-    """两个检查，只记不拦；任何异常都记下来，不往外抛。fixable：能自动修的两类（轴名、横轴两端）要放长多少，见 figure_fix.py。"""
+    """两个检查，只记不拦；任何异常都记下来，不往外抛。fixable：能自动修的三类（轴名、横轴两端、刻度挤）要放多少，见 figure_fix.py。"""
     if not HAVE_PYMUPDF:
         return {"ran": False, "reason": "没装 pymupdf"}
     try:
@@ -56,35 +56,39 @@ def run_checks(pdf: Path, template: str, body: str) -> dict:
 
 
 def autofix(fig, k: int, res: dict, outdir: Path) -> dict:
-    """检查报了轴名、横轴两端时，调大 \\examaxis 的数值再编一次（决策第 73 条）。改好了（编成、这两类不再报、问题总数没变多）
-    就换成新图，原图的 build 文件改名成 figN.orig.*；否则留着原图。结果记进 res["autofix"]。"""
+    """检查报了轴名、横轴两端时调大 \\examaxis 的数值（决策第 73 条），报了刻度数、横轴刻度之间的字近时调大横向单位 x=…cm
+    （第 124 条），合在一起再编一次。改好了（编成、这次真改了的几类不再报、问题总数没变多）就换成新图，原图的 build 文件改名成
+    figN.orig.*；否则留着原图。结果记进 res["autofix"]；有一类没修时理由也记进 why（留了新图也记）。"""
     checks = res.get("checks") or {}
     hints = checks.pop("fixable", []) if checks.get("ran") else []
     before = list(checks.get("problems") or [])
-    if not figure_fix.targeted(before):
+    if not figure_fix.targeted(before, hints):
         return res
-    body2, changes, why = figure_fix.patch(fig.body, hints)
-    info = {"changes": changes, "before": before}
-    if body2 is None:
-        res["autofix"] = {**info, "kept": False, "why": why or "没有能修的"}
+    fix = figure_fix.plan(fig.body, figure_fix.wanted(before, hints))
+    info = {"changes": fix.changes, "before": before}
+    if fix.body is None:
+        res["autofix"] = {**info, "kept": False, "why": fix.why or "没有能修的"}
         return res
     figs, build, stem = outdir / "figs", outdir / "build", f"fig{k}fix"
-    res2 = compile_figure(body2, fig.template, figs, stem, keep=build)
+    res2 = compile_figure(fix.body, fig.template, figs, stem, keep=build)
     info["seconds"] = res2.get("seconds")
     if not res2.get("ok"):
         res["autofix"] = {**info, "kept": False, "why": f"重编没成：{res2.get('stage')} {str(res2.get('reason'))[:150]}"}
         return res
-    res2["checks"] = run_checks(build / f"{stem}.pdf", fig.template, body2)
-    res2["checks"].pop("fixable", None)
+    res2["checks"] = run_checks(build / f"{stem}.pdf", fig.template, fix.body)
+    hints2 = res2["checks"].pop("fixable", None) or []
     after = res2["checks"].get("problems") or []
+    still = figure_fix.targeted(after, hints2, fix.tried)
     why = ("重编后检查没跑成" if not res2["checks"].get("ran") else
-           f"重编后还报：{'；'.join(figure_fix.targeted(after))}" if figure_fix.targeted(after) else
+           f"重编后还报：{'；'.join(still)}" if still else
            f"重编后问题从 {len(before)} 处变成 {len(after)} 处" if len(after) > len(before) else "")
     info["after"] = after
     if why:
         (figs / f"{stem}.png").unlink(missing_ok=True)
-        res["autofix"] = {**info, "kept": False, "why": why}
+        res["autofix"] = {**info, "kept": False, "why": "；".join(w for w in (why, fix.why) if w)}
         return res
+    if fix.why:
+        info["why"] = fix.why
     for ext in (".pdf", ".log", ".tex"):
         if (build / f"fig{k}{ext}").is_file():
             (build / f"fig{k}{ext}").replace(build / f"fig{k}.orig{ext}")
