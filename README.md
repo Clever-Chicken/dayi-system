@@ -175,6 +175,7 @@ python3 -I pipeline/merge_mineru.py
   - 11-24 第一阶段把 `retention_days` 从 3 改成 90，重启了 gateway（新 pid 9772），健康检查通过。旧 config 备份在 `%LOCALAPPDATA%\hermes\backups\retention-20261125-1016\<机器人>\config.yaml`。
   - 插件部署时的健康检查记录在 `hermes/health-20261125.json`。
   - 台式机上合并前旧 SOUL 的备份在 `%LOCALAPPDATA%\hermes\backups\qa-20261125\<机器人>\SOUL.md`，`5560dd3b` 之前那版在 `%LOCALAPPDATA%\hermes\backups\soul-20261124-1843\`。
+  - 2026-11-29 通路验证时，按你的决定把 bot4 的模型换成 `gpt-6.2-sol`（思考强度照旧 xhigh），`.env` 里的 key 是你换的新 key，旧的在同目录 `.env.bak-s0`。bot4 的群配置测完已撤掉，测试前的 config 备份在 `%LOCALAPPDATA%\hermes\backups\s0-20261129-1017\bot4\config.yaml`。另外 3 个机器人没动。
 - **插件的作用**：每条转发进来的聊天记录各开一个会话，几条转发可以同时答。你直接打的纯文字，接到最近那条转发的会话里。引用机器人某条答复再打字的，按被引用的文字找到它属于哪个会话。
 - **插件放在哪**：插件、`deploy.py`、`restart.ps1`、`health.py`、`check_compat.py` 在台式机的 `%LOCALAPPDATA%\hermes\plugins\qq-forward-threads\` 下各有一份。
 - **`hermes update` 之后**：先跑一遍 `check_compat.py`，退出码是 1 就先别重启，或者先停用插件，修好再说。
@@ -336,9 +337,7 @@ python3 -I pipeline/merge_mineru.py
       - train-32（学生说「我感觉分子少了个 z」）第一句没回应这句，s9 回应了；问法不是「是不是因为」，第 110 条多半没触发。
     - 满意就告诉 agent 开会话 0（通路验证，要你准备自己当群主的小测试群和一个小号；重启 gateway 前会先问你）。不满意的题直接说。
 
-19. **准备会话 0 的测试群**（通路验证，2026-11-27 会话 0 只写了交接，台式机没动）：准备好了告诉 agent 再开会话 0，它照 `群聊/通路验证.md`「下个会话的步骤」做，改 bot4 配置、重启 gateway 前都会先问你。
-    - 建一个自己当群主的小测试群，把 bot4 拉进去（创建 bot4 的 QQ 号要是群主或管理员）。
-    - 把自己的小号也拉进群。
-    - 群主在手机上把 bot4「机器人可获取的群聊消息范围」改成全部（官方文档叫开启「接收所有消息」）。
-    - 确认 bot4 除了这个测试群不在别的群里。
-    - 确认小号能私聊 bot4（测私聊白名单用）。
+19. ~~**准备会话 0 的测试群**~~：已准备、已测完（2026-11-29 会话 0 第二轮），8 项都有结论，bot4 在群里能收能发，记录在 `群聊/通路验证.md`。bot4 的群配置已撤掉，现在在测试群里不回话。剩下你要做的：
+    - 「答疑测试群」留着，会话 4 部署前还要用；bot4 先别拉进别的群。
+    - bot4 现在是 `gpt-6.2-sol` 加你换的新 key。新测试集是用 Sonnet 验收的（第 63 条），换了模型要不要重跑验收，部署前定。
+    - bot4 的旧 key 在台式机 `%LOCALAPPDATA%\hermes\profiles\bot4\.env.bak-s0`，确定不用了可以自己删掉。新 key 在聊天里贴过一次，介意的话去中转站作废重开，再用同一个脚本换（命令见 `群聊/通路验证.md`「台式机上的脚本怎么用」的 `set_key.ps1`）。
