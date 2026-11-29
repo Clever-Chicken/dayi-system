@@ -203,7 +203,7 @@ def main_single(a):
                    + f" {'有，见下' if qid in notes else ''} |")
     out.append("")
     if notes:
-        out += ["## 用户批注", "", "原样引用 `打分-新测试集.json` 里的 note。", ""]
+        out += ["## 用户批注", "", f"原样引用 `{P['scores'].name}` 里的 note。", ""]
         for qid, note in notes.items():
             out += [f"### {qid}（{qs[qid]['intent']}，{grade[qid]}）", ""] + ["> " + l if l.strip() else ">" for l in note.strip().splitlines()] + [""]
     f = HERE / f"结果-新测试集{'-' + a.tag if a.tag else ''}-{a.date}.md"
