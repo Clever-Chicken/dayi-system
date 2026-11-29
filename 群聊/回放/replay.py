@@ -3,6 +3,8 @@
     python3 -I 群聊/回放/replay.py --set train --label train-s1 [--model claude-sonnet-5-5] [--effort xhigh] [--only train-13,sim-01] [--jobs 6]
     python3 -I 群聊/回放/replay.py --set test --label test-sonnet --model claude-sonnet-5-5
     python3 -I 群聊/回放/replay.py --set train --label train-s1 --render-only     # 不重跑模型，只重新渲染
+    python3 -I 群聊/回放/replay.py --backend laogou --set test --label newtest-gpt [--only test-33] [--price 输入,缓存读,输出]
+                                                                     # 照 Hermes 调中转站（会话 10，见 laogou.py）
 
 照 回归测试/regress_run.py 的 hermes 变体：claude -p --system-prompt-file SOUL-group.md --tools ""，题图作为真图片块（base64）发，
 一轮一轮发；在空的临时目录里跑，不存会话。另加两项：
@@ -12,6 +14,11 @@
 思考强度：--effort xhigh 对齐 bot4 的 reasoning_effort: xhigh。Hermes 把 reasoning_effort 怎么换成 API 参数没在台式机上核（会话 3 不动台式机），
 按名字推断是同一档，结果里照此注明。
 引用追问（turn 带 "quote": "prev"）在文字前加一行「（引用了你上一条回复）」，和 machine_check.py 一样；插件真实的写法等会话 4 定。
+
+--backend laogou（会话 10，决策第 132、134 条）：不经 claude -p，照 Hermes 的 custom provider 直接请求中转站
+（chat completions、顶层 reasoning_effort、图按 Hermes 的 native 写法、SOUL 后面接 Hermes 那段外壳），细节在 laogou.py。
+模型默认 gpt-6.2-sol；一道题的几轮在同一串 messages 里接着发，模型上一轮的回复原样放进 assistant。
+key 只从 ~/.config/laogou/key 读，不进命令行和任何输出文件。
 
 每道题输出到 runs/<label>/<id>/：
 - meta.json：每轮的用时（文字写完 text_s、模型写完 model_s、渲染 render_s、整段加渲染 total_s）、token（输入、输出、其中思考）、
@@ -28,6 +35,8 @@ ROOT = HERE.parents[1]
 SOUL = Path("/Users/shaohongji/Pictures/skill 中心仓库/skills/signal-systems-qa/dist/SOUL-group.md")
 sys.path.insert(0, str(ROOT / "群聊/render"))
 from render_reply import render_reply  # noqa: E402
+sys.path.insert(0, str(HERE))
+import laogou  # noqa: E402
 
 RENDER_LOCK = threading.Semaphore(1)   # 渲染一个一个来，免得几个 Chrome 抢 CPU 把渲染用时拉长
 QUOTE_PREFIX = "（引用了你上一条回复）\n"
@@ -136,6 +145,25 @@ def run_model(q, a, qdir):
     return out, proc.returncode
 
 
+def run_model_laogou(q, a, qdir):
+    """--backend laogou：照 Hermes 拼 messages，一轮一轮发；字段和 run_model 一样，多 cached、first_byte_s。"""
+    turns = q["turns"]["group"]
+    messages = [{"role": "system", "content": a.system_text}]
+    out, api_total = [], 0.0
+    deadline = time.monotonic() + a.timeout
+    with open(qdir / "stderr.txt", "w") as errf, open(qdir / "stream.jsonl", "w", encoding="utf-8") as raw:
+        for t in turns:
+            messages.append({"role": "user", "content": laogou.user_content(t, ROOT, QUOTE_PREFIX)})
+            rec = a.chat.complete(messages, raw, errf, deadline, card_marker_seen)
+            api_total += rec.get("api_s") or rec["model_s"]
+            rec["api_s"] = round(api_total, 1)   # 和 claude 跑法一样记累计值，stats.py 再减成每轮的
+            out.append(rec)
+            if rec.get("error") or rec.get("is_error"):
+                break
+            messages.append({"role": "assistant", "content": rec["text"]})
+    return out, 0
+
+
 def summarize_report(rep):
     figs = rep.get("figures") or []
     return {"ok": rep.get("ok"), "format_ok": bool(rep.get("format_ok")), "has_card": bool(rep.get("has_card")),
@@ -174,7 +202,9 @@ def run_one(q, a, outroot):
     qdir.mkdir(parents=True, exist_ok=True)
     res, rc, attempts = None, None, []
     for attempt in range(2):   # 只对 API 报错重试一次；超时不重试，照实记下
-        res, rc = run_model(q, a, qdir)
+        if attempt and a.backend == "laogou":
+            time.sleep(15)   # 中转站限流或断流时缓一下再试
+        res, rc = (run_model_laogou if a.backend == "laogou" else run_model)(q, a, qdir)
         bad = [r for r in res if r.get("is_error") or r.get("error")]
         if not bad and len(res) == len(q["turns"]["group"]):
             break
@@ -192,6 +222,7 @@ def run_one(q, a, outroot):
             (tdir / "reply.partial.txt").write_text(rec.pop("partial_text"), encoding="utf-8")
         rec.pop("partial_text", None)
     meta = {"id": q["id"], "set": q.get("set"), "kind": q.get("kind"), "intent": q.get("intent"),
+            "backend": a.backend, **({"base_url": a.base_url} if a.backend == "laogou" else {}),
             "model": a.model, "effort": a.effort, "soul": str(a.soul), "returncode": rc,
             "turns_sent": len(q["turns"]["group"]), "failed_attempts": attempts, "turns": res,
             "ran_at": bj("%Y-%m-%d %H:%M:%S")}
@@ -213,7 +244,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--set", required=True, choices=["train", "test"])
     ap.add_argument("--label", required=True)
-    ap.add_argument("--model", default="claude-sonnet-5-5")
+    ap.add_argument("--backend", choices=["claude", "laogou"], default="claude",
+                    help="claude：claude -p（原来的跑法）；laogou：照 Hermes 直接请求中转站（laogou.py）")
+    ap.add_argument("--model", help="默认 claude 跑法 claude-sonnet-5-5，laogou 跑法 gpt-6.2-sol")
+    ap.add_argument("--base-url", default=laogou.BASE_URL, help="只对 laogou")
+    ap.add_argument("--key-file", default=str(laogou.KEY_FILE), help="只对 laogou：key 文件（权限 600），不在命令行给 key")
+    ap.add_argument("--proxy", action="store_true", help="只对 laogou：走环境变量里的代理（默认直连）")
+    ap.add_argument("--price", help="只对 laogou：每百万 token 美元「输入,缓存读,输出」，用来估花费；不给就不算")
     ap.add_argument("--effort", default="xhigh")
     ap.add_argument("--soul", default=str(SOUL))
     ap.add_argument("--only")
@@ -222,6 +259,13 @@ def main():
     ap.add_argument("--render-only", action="store_true")
     a = ap.parse_args()
     a.soul = Path(a.soul).resolve()
+    a.model = a.model or ("gpt-6.2-sol" if a.backend == "laogou" else "claude-sonnet-5-5")
+    price = [float(x) for x in a.price.split(",")] if a.price else None
+    if price and len(price) != 3:
+        ap.error("--price 要写三个数：输入,缓存读,输出")
+    if a.backend == "laogou" and not a.render_only:
+        a.system_text = laogou.system_prompt(a.soul.read_text(encoding="utf-8"), a.model)
+        a.chat = laogou.Chat(laogou.load_key(a.key_file), a.base_url, a.model, a.effort, a.proxy, price)
     qs = load_set(a.set)
     if a.only:
         want = a.only.split(",")
@@ -233,7 +277,11 @@ def main():
                               capture_output=True, text=True).stdout.strip()
         dirty = subprocess.run(["git", "-C", str(a.soul.parents[2]), "status", "--porcelain", "--", "signal-systems-qa"],
                                capture_output=True, text=True).stdout.strip()
-        (outroot / "run.json").write_text(json.dumps({"set": a.set, "model": a.model, "effort": a.effort, "soul": str(a.soul),
+        extra = ({"backend": "laogou", "base_url": a.base_url, "price_per_mtok": price,
+                  "wrap": "hermes外壳.txt", "wrap_md5": hashlib.md5(laogou.WRAP.read_bytes()).hexdigest(),
+                  "system_md5": hashlib.md5(a.system_text.encode()).hexdigest(), "proxy": a.proxy}
+                 if a.backend == "laogou" else {"backend": "claude"})
+        (outroot / "run.json").write_text(json.dumps({"set": a.set, **extra, "model": a.model, "effort": a.effort, "soul": str(a.soul),
                                                       "soul_md5": hashlib.md5(a.soul.read_bytes()).hexdigest(),
                                                       "skill_head": head, "skill_dirty": bool(dirty), "jobs": a.jobs,
                                                       "started": bj("%Y-%m-%d %H:%M:%S"), "ids": [q["id"] for q in qs]},

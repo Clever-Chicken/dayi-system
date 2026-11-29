@@ -102,7 +102,8 @@ def main():
     out = [f"# 群聊回放 {a.label}", "",
            f"题集 {run['set']}，模型 {run['model']}，思考 {run['effort']}，提示词 `SOUL-group.md` md5 `{run.get('soul_md5')}`"
            f"（skill 仓库 {run.get('skill_head')}{'，有未提交改动' if run.get('skill_dirty') else ''}），并发 {run.get('jobs')}，开跑 {run['started']}（北京时间）。",
-           "", "脚本 `replay.py`，统计 `stats.py`。用时口径见 `stats.py` 开头：文字 s 是插件能发第 1 条的时刻，整段 s 是模型写完加 Mac 渲染。", ""]
+           "", ("跑法 `replay.py --backend laogou`（照 Hermes 直接请求中转站 " + str(run.get("base_url")) + "），" if run.get("backend") == "laogou" else "")
+           + "脚本 `replay.py`，统计 `stats.py`。用时口径见 `stats.py` 开头：文字 s 是插件能发第 1 条的时刻，整段 s 是模型写完加 Mac 渲染。", ""]
 
     # 总体
     n_q = len([m for m in rows if not m.get("missing")])
@@ -120,7 +121,9 @@ def main():
             f"- 文字用时（秒）：{dist(txt)}；文字就超 5 分钟的 {len(txt5)} 轮。",
             f"- token 平均：输入 {round(statistics.mean(t['in'] for _, _, t in ok_turns))}，"
             f"输出 {round(statistics.mean(t['out'] for _, _, t in ok_turns))}（其中思考 {round(statistics.mean((t.get('thinking') or 0) for _, _, t in ok_turns))}）。"
-            f"claude -p 报的标价费用平均 {statistics.mean(cost):.3f} 美元一轮（中转站的价另算）。",
+            + (f"按每百万 token 美元（输入, 缓存读, 输出）= {run.get('price_per_mtok')} 估的费用平均 {statistics.mean(cost):.3f} 美元一轮，"
+             f"合计 {sum(cost):.2f}（中转站只给 token，实际扣的另算）。" if run.get("backend") == "laogou" else
+             f"claude -p 报的标价费用平均 {statistics.mean(cost):.3f} 美元一轮（中转站的价另算）。"),
             f"- render_reply 严格格式 {len(ok_turns) - len(fmt_bad)}/{len(ok_turns)} 轮；图 {figs_ok}/{figs} 张编成；"
             f"卡片 {sum(1 for _, _, t in ok_turns if t['render']['has_card'])} 轮。",
             ""]

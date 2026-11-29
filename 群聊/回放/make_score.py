@@ -1,6 +1,9 @@
 """新测试集的单模型打分页（决策第 66、109 条）：每道一份回复，三档加批注。
 
     python3 -I 群聊/回放/make_score.py --label newtest-s10      → 群聊/回放/打分-新测试集.html
+    python3 -I 群聊/回放/make_score.py --label newtest-gpt --tag gpt   → 打分-新测试集-gpt.html、新测试集-gpt/（会话 10）
+
+--tag 让第二次验收另用一套文件（页面、卡片目录、来源、分数），不覆盖前一次的；不带 --tag 照旧。
 
 - 题取 群聊/题集/test.jsonl（会话 9 起是新测试集 test-31～test-60），回复取 runs/<label>/<id>/ 最后一轮。
 - 学生看到的是什么，页面就放什么：第 1 条是 render_reply 拆出来的 text.txt；卡片出成了才放卡片。
@@ -14,8 +17,13 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-OUT_DIR = HERE / "新测试集"
-PAGE = HERE / "打分-新测试集.html"
+
+
+def paths(tag=None):
+    """不带 tag 是会话 9 那一套；带 tag（会话 10 起）各文件名后面加 -<tag>。serve.py、summarize.py 共用。"""
+    suf = f"-{tag}" if tag else ""
+    return {"out_dir": HERE / f"新测试集{suf}", "page": HERE / f"打分-新测试集{suf}.html",
+            "scores": HERE / f"打分-新测试集{suf}.json", "url_dir": f"/群聊/回放/新测试集{suf}/img/"}
 
 
 def answer(label, qid):
@@ -36,7 +44,10 @@ def answer(label, qid):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--label", required=True)
+    ap.add_argument("--tag", help="另用一套文件（会话 10 的 GPT 重跑用 gpt），不覆盖会话 9 的打分页")
     a = ap.parse_args()
+    P = paths(a.tag)
+    OUT_DIR, PAGE = P["out_dir"], P["page"]
     qs = [json.loads(l) for l in open(ROOT / "群聊/题集/test.jsonl", encoding="utf-8")]
     run = json.loads((HERE / "runs" / a.label / "run.json").read_text(encoding="utf-8"))
     img = OUT_DIR / "img"
@@ -49,7 +60,7 @@ def main():
         url = None
         if s["card"]:
             shutil.copyfile(s["card"], img / f"{q['id']}.png")
-            url = f"/群聊/回放/新测试集/img/{q['id']}.png"
+            url = f"{P['url_dir']}{q['id']}.png"
         items.append({"id": q["id"], "intent": q["intent"], "source": q.get("thread_id"),
                       "student": q["student_text"], "images": ["/" + p for p in q["images"]],
                       "senior": [{"role": r["role"], "time": r["time"][5:16], "text": r["text"], "images": ["/" + p for p in r["images"]]}
@@ -60,8 +71,10 @@ def main():
     (OUT_DIR / "来源.json").write_text(json.dumps({"label": a.label, "model": run["model"], "effort": run["effort"],
                                                    "soul_md5": run.get("soul_md5"), "skill_head": run.get("skill_head"),
                                                    "ids": [q["id"] for q in qs]}, ensure_ascii=False, indent=1), encoding="utf-8")
-    PAGE.write_text(TEMPLATE.replace("__DATA__", json.dumps(items, ensure_ascii=False).replace("</", "<\\/")), encoding="utf-8")
-    print(PAGE.name, len(items), "道；来源在 新测试集/来源.json")
+    title = "新测试集打分" + ("（第二次）" if a.tag else "")
+    PAGE.write_text(TEMPLATE.replace("新测试集打分", title).replace("__DATA__", json.dumps(items, ensure_ascii=False).replace("</", "<\\/")),
+                    encoding="utf-8")
+    print(PAGE.name, len(items), f"道；来源在 {OUT_DIR.name}/来源.json")
 
 
 TEMPLATE = r"""<!doctype html>

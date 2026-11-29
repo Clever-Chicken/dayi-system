@@ -16,8 +16,16 @@
 读 打分-新测试集.json（serve.py --single 写的）、新测试集/来源.json（make_score.py 写的，记着回复出自哪个 label）、
 runs/<label>/*/meta.json。每道一份回复，过线照第 66 条：答错不超过 1 道，能直接发至少 21 道（70%）。
 文件名多带「新测试集」，免得同一天盖掉第一轮盲测的 结果-<日期>.md。
+
+会话 10 加第二次验收（决策第 132 条，gpt-6.2-sol 重跑）：
+
+    python3 -I 群聊/回放/summarize.py --single --tag gpt --vs base --tuned test-31,test-36,test-37,test-39
+        → 群聊/回放/结果-新测试集-gpt-<北京时间日期>.md
+
+--tag 读 打分-新测试集-<tag>.json 和 新测试集-<tag>/来源.json；--vs base 和会话 9 那次（不带 tag 的）逐题对照；
+--tuned 列出之后按批注调过提示词的题，单独算一遍（过线照旧按 30 道算）。
 """
-import argparse, json, statistics, time
+import argparse, json, statistics, sys, time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -49,12 +57,21 @@ def dist(xs):
     return f"{pct(xs, .5)} / {pct(xs, .9)} / {max(xs)}" if xs else "—"
 
 
+def load_single(tag):
+    """一次单模型打分：来源、run.json、分数。"""
+    sys.path.insert(0, str(HERE))
+    from make_score import paths
+    P = paths(tag)
+    src = json.loads((P["out_dir"] / "来源.json").read_text(encoding="utf-8"))
+    run = json.loads((HERE / "runs" / src["label"] / "run.json").read_text(encoding="utf-8"))
+    scores = json.loads(P["scores"].read_text(encoding="utf-8")).get("scores", {}) if P["scores"].exists() else {}
+    return P, src, run, scores
+
+
 def main_single(a):
-    """新测试集单模型打分的汇总（会话 9）。"""
-    src = json.loads((HERE / "新测试集/来源.json").read_text(encoding="utf-8"))
+    """新测试集单模型打分的汇总（会话 9；会话 10 加 --tag、--vs、--tuned）。"""
+    P, src, run, scores = load_single(a.tag)
     label = src["label"]
-    run = json.loads((HERE / "runs" / label / "run.json").read_text(encoding="utf-8"))
-    scores = json.loads((HERE / "打分-新测试集.json").read_text(encoding="utf-8")).get("scores", {})
     qs = {json.loads(l)["id"]: json.loads(l) for l in open(ROOT / "群聊/题集/test.jsonl", encoding="utf-8")}
     assert list(qs) == src["ids"], "test.jsonl 的题和打分页的题对不上，先重跑 make_score.py"
     metas = {qid: json.loads((HERE / "runs" / label / qid / "meta.json").read_text(encoding="utf-8")) for qid in qs}
@@ -68,11 +85,18 @@ def main_single(a):
     need_ok = -(-7 * len(qs) // 10)   # 70% 向上取整：30 道要 21 道
     p_bad, p_ok = bad <= 1, ok >= need_ok
     passed = p_bad and p_ok and not unfinished
-    out = [f"# 新测试集验收结果 {a.date}", "",
+    tuned = [x for x in (a.tuned or "").split(",") if x]
+    laogou = run.get("backend") == "laogou"
+    how = (f"照 Hermes 的 custom provider 直接请求中转站 `{run.get('base_url')}`（`replay.py --backend laogou`）" if laogou
+           else "`claude -p` 跑")
+    out = [f"# 新测试集验收结果{'（' + a.tag + '）' if a.tag else ''} {a.date}", "",
            f"新测试集 30 道真题（test-31～test-60，会话 9 用新种子抽的，和训练集不重叠），{run['model']} 每道答一次，思考 {run['effort']}，"
-           f"label `{label}`，提示词 md5 `{run.get('soul_md5')}`（skill 仓库 {run.get('skill_head')}）。"
-           "用户在 `打分-新测试集.html` 上逐道打档，分数在 `打分-新测试集.json`。",
-           f"汇总时间 {bj('%Y-%m-%d %H:%M')}（北京时间），由 `summarize.py --single` 生成。", "",
+           f"{how}，label `{label}`，提示词 md5 `{run.get('soul_md5')}`（skill 仓库 {run.get('skill_head')}）。"
+           f"用户在 `{P['page'].name}` 上逐道打档，分数在 `{P['scores'].name}`。",
+           f"汇总时间 {bj('%Y-%m-%d %H:%M')}（北京时间），由 `summarize.py --single{' --tag ' + a.tag if a.tag else ''}` 生成。", ""]
+    if a.note:
+        out += [f"- {n}" for n in a.note] + [""]
+    out += [
            "## 结论", "",
            f"**{'过线' if passed else '没过线'}**：能直接发 {ok}/{len(qs)}，要小改 {fix}，答错 {bad}"
            + (f"，{len(unfinished)} 道没打：{'、'.join(unfinished)}" if unfinished else "") + "。", "",
@@ -83,6 +107,11 @@ def main_single(a):
            f"| 能直接发 | {ratio(ok, len(qs))} | ≥ {need_ok} 道（70%） | {'是' if p_ok else '否'} |",
            f"| 要小改 | {ratio(fix, len(qs))} | — | — |",
            f"| 看错图 | {len(misread)} 道{'：' + '、'.join(misread) if misread else ''} | — | — |", ""]
+    if tuned:
+        rest = [qid for qid in qs if qid not in tuned]
+        r_ok, r_fix, r_bad = (sum(1 for qid in rest if grade[qid] == k) for k in GRADES)
+        out += [f"之后按批注调过提示词的 {len(tuned)} 道（{'、'.join(tuned)}）单列：" + "，".join(f"{qid} {grade[qid] or '没打'}" for qid in tuned)
+                + f"。去掉这 {len(tuned)} 道，其余 {len(rest)} 道能直接发 {ratio(r_ok, len(rest))}，要小改 {r_fix}，答错 {r_bad}（只作参考，过线照旧按 30 道算）。", ""]
     if not passed:
         out += ["没过线时按第 109 条：再挑一轮候选，不进会话 4。", ""]
     else:
@@ -107,7 +136,8 @@ def main_single(a):
     out += ["## 用时、token、费用", "",
             "用时口径同 `stats.py`：文字是插件能发第 1 条的时刻，整段是模型写完加 Mac 渲染卡片（台式机渲染慢 1–2 秒，没加）。"
             "时限照第 104 条：第 1 条写完就发；卡片 6 分钟内做好照发，超 6 分钟只发文字；新测试集上超 5 分钟的超过 2/30 再议。"
-            "费用是 claude -p 报的标价，中转站实际扣的另算。", "",
+            + (f"费用按每百万 token 美元（输入, 缓存读, 输出）= {run.get('price_per_mtok')} 估（中转站只给 token 不给钱），中转站实际扣的另算。"
+               if laogou else "费用是 claude -p 报的标价，中转站实际扣的另算。"), "",
             "| 项 | 数 |", "|---|---|",
             f"| 文字用时 中位 / p90 / 最长（秒） | {dist(tx)} |",
             f"| 整段用时 中位 / p90 / 最长（秒） | {dist(tt)} |",
@@ -132,18 +162,40 @@ def main_single(a):
     out += ["按档看用时（整段中位，秒）：" + "，".join(f"{k} {pct([t['total_s'] for t in v], .5)}（{len(v)} 道）"
                                              for k, v in by_grade.items() if v) + "。", ""]
 
-    out += ["## 逐题", "", "| id | 类别 | 档 | 卡片 / 图 | 整段 s | 批注 |", "|---|---|---|---|---|---|"]
+    vs = None
+    if a.vs:
+        vP, vsrc, vrun, vscores = load_single(None if a.vs == "base" else a.vs)
+        vturn = {qid: json.loads((HERE / "runs" / vsrc["label"] / qid / "meta.json").read_text(encoding="utf-8"))["turns"][-1] for qid in qs}
+        vg = {qid: (vscores.get(qid) or {}).get("grade") for qid in qs}
+        vs = (vrun, vsrc, vturn, vg)
+        vok, vfix, vbad = (sum(1 for g in vg.values() if g == k) for k in GRADES)
+        same = sum(1 for qid in qs if grade[qid] and grade[qid] == vg[qid])
+        out += [f"## 和 {vrun['model']}（`{vsrc['label']}`）那次比", "",
+                f"那次能直接发 {vok}/{len(qs)}，要小改 {vfix}，答错 {vbad}；这次 {ok}/{len(qs)}、{fix}、{bad}。两次打了同一档的 {same} 道。"
+                f"那次用的提示词是 skill 仓库 {vrun.get('skill_head')}，这次是 {run.get('skill_head')}。", "",
+                "| 项 | 那次 | 这次 |", "|---|---|---|",
+                f"| 整段用时中位（秒） | {pct([t['total_s'] for t in vturn.values()], .5)} | {pct(tt, .5)} |",
+                f"| 超 5 分钟 | {sum(1 for t in vturn.values() if t['total_s'] > 300)} | {len(over5)} |",
+                f"| 出卡片 / 只发文字 | {sum(1 for t in vturn.values() if t['render']['has_card'])} / {sum(1 for t in vturn.values() if not t['render']['has_card'])} | "
+                f"{sum(1 for t in ok_t if t['render']['has_card'])} / {sum(1 for t in ok_t if not t['render']['has_card'])} |",
+                f"| 图编成 / 写了 | {sum(t['render']['figs_ok'] for t in vturn.values())}/{sum(t['render']['figs'] for t in vturn.values())} | "
+                f"{sum(t['render']['figs_ok'] for t in ok_t)}/{figs} |", ""]
+    head = "| id | 类别 | 档 | 卡片 / 图 | 整段 s |" + (" 那次的档 | 那次卡片 / 图 |" if vs else "") + " 批注 |"
+    out += ["## 逐题", "", head, "|" + "---|" * (head.count("|") - 1)]
+    def cardof(t):
+        return ("卡片" + (f"，{t['render']['figs']} 张图" if t["render"]["figs"] else "")) if t["render"]["has_card"] else "只发文字"
     for qid in qs:
         t = turn[qid]
-        card = ("卡片" + (f"，{t['render']['figs']} 张图" if t["render"]["figs"] else "")) if t["render"]["has_card"] else "只发文字"
-        out.append(f"| {qid} | {qs[qid]['intent']} | {(grade[qid] or '没打') + ('，看错图' if qid in misread else '')} | {card} | "
-                   f"{t.get('total_s')} | {'有，见下' if qid in notes else ''} |")
+        mark = "（调过）" if qid in tuned else ""
+        out.append(f"| {qid}{mark} | {qs[qid]['intent']} | {(grade[qid] or '没打') + ('，看错图' if qid in misread else '')} | {cardof(t)} | "
+                   f"{t.get('total_s')} |" + (f" {vs[3][qid] or '没打'} | {cardof(vs[2][qid])} |" if vs else "")
+                   + f" {'有，见下' if qid in notes else ''} |")
     out.append("")
     if notes:
         out += ["## 用户批注", "", "原样引用 `打分-新测试集.json` 里的 note。", ""]
         for qid, note in notes.items():
             out += [f"### {qid}（{qs[qid]['intent']}，{grade[qid]}）", ""] + ["> " + l if l.strip() else ">" for l in note.strip().splitlines()] + [""]
-    f = HERE / f"结果-新测试集-{a.date}.md"
+    f = HERE / f"结果-新测试集{'-' + a.tag if a.tag else ''}-{a.date}.md"
     f.write_text("\n".join(out), encoding="utf-8")
     print(f.name, f"打完 {n}/{len(qs)}", "过线" if passed else "没过线")
 
@@ -155,6 +207,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--date", default=datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d"))
     ap.add_argument("--single", action="store_true", help="新测试集单模型打分（会话 9）")
+    ap.add_argument("--tag", help="--single 时读哪一套打分（会话 10 的 GPT 重跑是 gpt）")
+    ap.add_argument("--vs", help="--single 时和哪一套逐题对照：base 是会话 9 那次（不带 tag）")
+    ap.add_argument("--tuned", help="--single 时单列的题（之后按批注调过提示词的），逗号分隔")
+    ap.add_argument("--note", action="append", help="--single 时写进开头的说明，可给多次")
     a = ap.parse_args()
     if a.single:
         return main_single(a)

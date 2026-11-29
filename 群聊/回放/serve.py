@@ -2,6 +2,7 @@
 
     python3 -I 群聊/回放/serve.py [端口，默认 8772]               第一轮盲测（A、B 两份），分数写 打分.json
     python3 -I 群聊/回放/serve.py [端口，默认 8776] --single      新测试集单模型打分（会话 9，make_score.py 出的页），分数写 打分-新测试集.json
+    python3 -I 群聊/回放/serve.py 8778 --single --tag gpt        第二次验收（会话 10，make_score.py --tag gpt 出的页），分数写 打分-新测试集-gpt.json
 
 然后在内置浏览器里开打印出来的地址（页面里有学生照片和昵称，只在本机看）。
 --single 时：只给 打分-新测试集.html、新测试集/img/、data/days/resources/；题号取 群聊/题集/test.jsonl（新测试集）；
@@ -19,12 +20,19 @@ from urllib.parse import quote, unquote, urlsplit
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SINGLE = "--single" in sys.argv[1:]
+TAG = sys.argv[sys.argv.index("--tag") + 1] if "--tag" in sys.argv[1:-1] else None
+if TAG and (not SINGLE or not TAG.replace("-", "").isalnum()):
+    raise SystemExit("--tag 只配 --single 用，只能是字母数字")
 if SINGLE:
-    SCORES = HERE / "打分-新测试集.json"
-    ALLOWED_FILES = ("/群聊/回放/打分-新测试集.html",)
-    ALLOWED_DIRS = ("/群聊/回放/新测试集/img/", "/data/days/resources/")
+    sys.path.insert(0, str(HERE))
+    from make_score import paths   # noqa: E402
+    P = paths(TAG)
+    SCORES = P["scores"]
+    ALLOWED_FILES = ("/" + P["page"].relative_to(ROOT).as_posix(),)
+    ALLOWED_DIRS = (P["url_dir"], "/data/days/resources/")
     TEST_IDS = {json.loads(l)["id"] for l in open(ROOT / "群聊/题集/test.jsonl", encoding="utf-8")}
-    NOTE = "新测试集单模型打分，serve.py --single 写的。回复出自哪一轮（label、模型、提示词）见 新测试集/来源.json。"
+    NOTE = (f"新测试集单模型打分，serve.py --single{' --tag ' + TAG if TAG else ''} 写的。"
+            f"回复出自哪一轮（label、模型、提示词）见 {P['out_dir'].name}/来源.json。")
 else:
     SCORES = HERE / "打分.json"
     ALLOWED_FILES = ("/群聊/回放/打分.html",)
@@ -149,7 +157,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    args = [x for x in sys.argv[1:] if x != "--single"]
+    args = [x for x in sys.argv[1:] if x not in ("--single", "--tag", TAG)]
     port = int(args[0]) if args else (8776 if SINGLE else 8772)
     print(f"http://127.0.0.1:{port}{ALLOWED_FILES[0]}", flush=True)
     http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
