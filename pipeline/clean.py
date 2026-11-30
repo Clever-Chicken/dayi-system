@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rebuild the cleaned Q&A record from QQChatExporter HTML exports.
 
-python3 -I clean.py [--exports DIR] [--start 2026-09-22] [--end 2026-11-24] [--packs [--weeks 01,02]]
+python3 -I clean.py [--exports DIR] [--start 2026-09-22] [--end YYYY-MM-DD] [--packs [--weeks 01,02]]
 
 Steps (decision log 1-14 in ../决策记录.md):
   1. read every group_*.html / friend_*.html in EXPORTS (qce_extract), merge by message id
@@ -38,6 +38,7 @@ BJ = timezone(timedelta(hours=8))
 DAYS = DATA / "days"
 REVIEW = DATA / "review"
 STATE = DAYS / ".state.json"
+THREAD_IDS = REVIEW / "thread_ids.json"   # frozen ids: first message id -> thread id; clean.py never writes it
 DEFAULT_EXPORTS = "/Users/shaohongji/Documents/QQChatExporter/exports"
 
 # --- people -----------------------------------------------------------------
@@ -553,12 +554,22 @@ def describe(th, msgs):
 
 
 def number_threads(threads, msgs):
+    """Threads holding a frozen anchor keep its id (after a merge the earliest anchor wins);
+    the rest are numbered after the day's highest frozen id, so backfills never shift old ids."""
     threads.sort(key=lambda th: (msgs[th["msgs"][0]]["t"], th["msgs"][0]))
+    frozen = json.loads(THREAD_IDS.read_text(encoding="utf-8")) if THREAD_IDS.exists() else {}
     cnt = Counter()
+    for tid in frozen.values():
+        day, n = tid.split("-")
+        cnt[day] = max(cnt[day], int(n))
     for th in threads:
-        d = bj(msgs[th["msgs"][0]]["t"])
-        cnt[d.strftime("%m%d")] += 1
-        th["id"] = f"{d.strftime('%m%d')}-{cnt[d.strftime('%m%d')]:02d}"
+        old = next((frozen[i] for i in th["msgs"] if i in frozen), None)   # msgs are in time order
+        if old:
+            th["id"] = old
+        else:
+            day = bj(msgs[th["msgs"][0]]["t"]).strftime("%m%d")
+            cnt[day] += 1
+            th["id"] = f"{day}-{cnt[day]:02d}"
         for i in th["msgs"]:
             msgs[i]["thread"] = th["id"]
 
@@ -585,12 +596,20 @@ def esc_md(s):
     return s
 
 
+# spans between export files whose group msgSeq was checked to be continuous (quiet nights, not gaps):
+# 6592 (10-30 21:58) | 6593..6715 on 10-31 | 6716 (11-01 08:44)
+VERIFIED = {"group:1098560946": [("2026-10-30 21:58", "2026-11-01 08:45")]}
+
+
 def gaps_for(state):
     """holes between export ranges per chat, plus what to backfill"""
     out = defaultdict(list)
     by = defaultdict(list)
     for x in state["ranges"]:
         by[x["chat"]].append((x["first"], x["last"]))
+    for chat, spans in VERIFIED.items():
+        if chat in by:
+            by[chat] += [tuple(datetime.strptime(x, "%Y-%m-%d %H:%M").replace(tzinfo=BJ).timestamp() for x in sp) for sp in spans]
     start = datetime.strptime(state["start"], "%Y-%m-%d").replace(tzinfo=BJ).timestamp()
     end = (datetime.strptime(state["end"], "%Y-%m-%d").replace(tzinfo=BJ) + timedelta(days=1)).timestamp()
     for chat, rr in by.items():
@@ -670,7 +689,7 @@ def render(state):
         kept = [r for r in rs if r["noise"] is None]
         ths = th_by_day.get(ds, [])
         L = [f"# {ds} 周{WD[d.weekday()]} 答疑记录", ""]
-        L.append("时间全部是北京时间。线程编号 `MMDD-NN` 按线程开始时间编；线程层是摘要，原文在下面的全量层。")
+        L.append("时间全部是北京时间。线程编号 `MMDD-NN` 按线程开始时间编，后来补导出的线程接着当天最后一个号往后编；线程层是摘要，原文在下面的全量层。")
         L.append("")
         notes = []
         for chat, gl in gaps.items():
@@ -679,7 +698,7 @@ def render(state):
                     notes.append(f"{state['chats'][chat]}：{fmt_hm(max(a, day0))} 到 {fmt_hm(min(b, day1))} 没有导出数据。")
         if notes:
             L.append("**数据缺口**：" + " ".join(notes))
-            L.append("需补导出（导出设置不变）：群聊北京时间 10-30 22:00 到 11-01 00:00；私聊 719 的 10-30 到现在；11 月其他答过疑的私聊。补好后重跑 `python3 -I pipeline/clean.py`。")
+            L.append("私聊 10-30 以后的记录不补（用户 2026-11-30 定）。群聊有缺口时，补导出后重跑 `python3 -I pipeline/clean.py`。")
             L.append("")
         cnt = Counter(desc[t["id"]]["main_role"] for t in ths if not desc[t["id"]]["repost"])
         nrep = sum(1 for t in ths if desc[t["id"]]["repost"])
@@ -794,8 +813,9 @@ def render(state):
 # --- review packs ---------------------------------------------------------
 def week_of(t, start):
     s0 = datetime.strptime(start, "%Y-%m-%d").replace(tzinfo=BJ).timestamp()
-    w = int((t - s0) // (7 * 86400)) + 1
-    return min(w, 9)          # the 11-24 tail joins week 09 (11-17 .. 11-24)
+    if bj(t).strftime("%Y-%m-%d") == "2026-11-24":
+        return 9              # reviewed with week 09 (11-17 .. 11-24), so week 10 is 11-25 .. 11-30
+    return int((t - s0) // (7 * 86400)) + 1
 
 
 PACK_HEAD = """# 答疑线程复核包 week-{wk}（{d0} 到 {d1}，北京时间）
@@ -1002,6 +1022,7 @@ def build(exports, start, end):
     number_threads(threads, msgs)
     segs = load_agent_segments()
     label_sources(msgs, segs)
+    end = end or bj(max(r["t"] for r in msgs.values())).strftime("%Y-%m-%d")
     s0 = datetime.strptime(start, "%Y-%m-%d").replace(tzinfo=BJ).timestamp()
     s1 = (datetime.strptime(end, "%Y-%m-%d").replace(tzinfo=BJ) + timedelta(days=1)).timestamp()
     for r in msgs.values():
@@ -1015,7 +1036,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--exports", default=DEFAULT_EXPORTS)
     ap.add_argument("--start", default="2026-09-22")
-    ap.add_argument("--end", default="2026-11-24")
+    ap.add_argument("--end", default="", help="default: day of the newest exported message")
     ap.add_argument("--packs", action="store_true", help="also write data/review/week-XX.md + keys")
     ap.add_argument("--weeks", default="", help="with --packs: comma list like 01,02")
     ap.add_argument("--pack-limit", type=int, default=PACK_LIMIT, help="max chars per pack file (default 120000)")
