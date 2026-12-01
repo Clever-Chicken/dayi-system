@@ -200,18 +200,23 @@ python3 -I pipeline/merge_mineru.py
       ```
 
     - **退 key**：把 `.env.bak-gpt-20261129-1240` 拷回 `.env`。旧 key 要是已经在中转站作废了，退回去也用不了，这时只退模型、key 留新的。
-- **备用 key、bot5、离线提醒（会话 11 线二，2026-12-01）：脚本写好、测过，线上一处都没改**，要你同意才往下做。顺序照决策第 158 条，写在 `hermes/fallback_plan.py`。步骤：
+- **2026-12-01 19:37 起按决策第 158 条用三个新 key（你同意后改）**：default、bot2 是 Opus（备用 GPT 兜底），bot3、bot4 是 GPT 1 号（备用 Opus、GPT 兜底）。gateway 没重启（pid 23908）。
+  - 18:01 你录的 key，stamp `key-20261201-180152`；18:10 四个机器人用新 key 各答了一次（当时还是 gpt-6.2-sol），没重启就生效。
+  - 19:37 改 config，stamp `20261201`，备份在 `backups\fallback-20261201\`。改前 → 改后的 sha256 前 16 位：default `610e4ad442ed7ac9` → `14383b83e01ec565`、bot2 `88d51cfcecb3efeb` → `93c49bee5eba3a5b`、bot3 `03bb947df6cbc214` → `37961f21d1c2be05`、bot4 `d1d06ecdabd5930a` → `1ef13afa320882ff`。
+  - 改后 `health.py` PASS（没重启，旧 pid 填的 0），`fallback check --live` 6 个备用都通（每个一次最小请求）。主力换成 Opus 以后，Hermes 里真的答题还没看到。
+  - 读代码：模型、key、备用链每条消息重读；`api_max_retries` 建 agent 时才读，bot3、bot4 正在用的会话可能要等新会话或重启。
+- **备用 key、bot5、离线提醒（会话 11 线二，2026-12-01）**：第 1、2 步做完了（见上一条），第 3、4、5 步要你同意才往下做。顺序照决策第 158 条，写在 `hermes/fallback_plan.py`。步骤：
   1. **录 key**（你自己运行，key 存在 `~/.config/laogou/` 的 `opus`、`gpt1`、`gpt2`，权限 600；`gpt2` 是 GPT 兜底）。先用每个 key 各试调一次中转站（很短的一句，防文件存反），再列出要改什么，输入 y 才写，终端里只显示长度：
 
      ```bash
      python3 hermes/switch-gpt/push_keys.py
      ```
 
-     - 往 default、bot2、bot3、bot4 的 `.env` 加三个新变量（`LAOGOU_OPUS_API_KEY`、`LAOGOU_GPT1_API_KEY`、`LAOGOU_GPTBK_API_KEY`），现在的配置还不用它们；另外把这四个现在在用的 `LAOGOU_KIRO_API_KEY` 换成 GPT 1 号，旧 key 作废后照现在的配置（gpt-6.2-sol）也能接着答。bot5 还没有 `.env`，会跳过并打印，建好后再跑一次同一条命令。不动 `config.yaml`。
-     - **不用重启**：Hermes 每条消息都重读 `.env`，连在内存里的 agent 也按 key 的指纹重建（`agent/secret_scope.py`、`gateway/run_agent_cache.py`）。2026-12-01 在台式机用 Hermes 自己的函数、临时目录和假 key 实测：改 `.env` 以后不重启，default 和 bot2 都读到新值。在线的 gateway 里没试过，录完私聊一句确认；还报错再单独问你要不要重启。改 `.env` 会让 gateway 在 30 秒内重扫那个机器人，日志里 11-21 13:32 以后每次重扫都写着 0 个新连接，没有重连。
+     - 往 default、bot2、bot3、bot4 的 `.env` 加三个新变量（`LAOGOU_OPUS_API_KEY`、`LAOGOU_GPT1_API_KEY`、`LAOGOU_GPTBK_API_KEY`），19:37 起的配置就用它们；另外把这四个现在在用的 `LAOGOU_KIRO_API_KEY` 换成 GPT 1 号，旧 key 作废后照现在的配置（gpt-6.2-sol）也能接着答。bot5 还没有 `.env`，会跳过并打印，建好后再跑一次同一条命令。不动 `config.yaml`。
+     - **不用重启**：Hermes 每条消息都重读 `.env`，连在内存里的 agent 也按 key 的指纹重建（`agent/secret_scope.py`、`gateway/run_agent_cache.py`）。2026-12-01 在台式机用 Hermes 自己的函数、临时目录和假 key 实测：改 `.env` 以后不重启，default 和 bot2 都读到新值。12-01 18:10 在线上也试过，四个机器人没重启就答了。改 `.env` 会让 gateway 在 30 秒内重扫那个机器人，日志里 11-21 13:32 以后每次重扫都写着 0 个新连接，没有重连。
      - 原 `.env` 留成同目录的 `.env.bak-key-<时间>`，命令会打印这一次的 stamp。半途断了：按机器人列出哪些写了，再跑一次会补上。要退回：`python3 hermes/switch-gpt/push_keys.py --restore key-<时间>`，退回的是旧 key（作废了就答不了）；`config.yaml` 已经用上新变量、或 `.env` 后来又改过的机器人它会拒绝，加 `--force` 才退。当前的留成 `.env.bak-key-<时间>-undone-<时刻>`。这些备份里有能用的 key，确认没问题后可以自己删。
      - 先只看三个文件对不对：加 `--check`；只加新变量、不动 `LAOGOU_KIRO_API_KEY`：加 `--new-only`；不试调：加 `--no-test`。
-  2. **改配置**（你同意后 agent 做）：工具照下面「回滚」第 1 步拷到 `%TEMP%\hermes\`，先 `set_fallback.py plan` 给你看要改的行，再 `apply --stamp <名字>`。每个机器人只改 `model.default`、`model.key_env`、`agent.api_max_retries`（2）、文件末尾一段 `fallback_providers`，bot4 另把 `display.suppress_warning_notifications` 改成 true。没录 key 的机器人它拒绝改。备份在 `backups\fallback-<名字>\`。
+  2. **改配置**（12-01 19:37 已做）：工具照下面「回滚」第 1 步拷到 `%TEMP%\hermes\`，先 `set_fallback.py plan` 给你看要改的行，再 `apply --stamp <名字>`。每个机器人只改 `model.default`、`model.key_env`、`agent.api_max_retries`（2）、文件末尾一段 `fallback_providers`，bot4 另把 `display.suppress_warning_notifications` 改成 true。没录 key 的机器人它拒绝改。备份在 `backups\fallback-<名字>\`。
   3. **bot5**：agent 跑 `make_bot5.py stage`；你运行 `set_bot_env.ps1`（AppID 明文、AppSecret 隐藏输入），再跑一次第 1 步的命令；agent 跑 `make_bot5.py publish`，gateway 30 秒内自己接上。先是配对模式，你私聊它一句，核对日志里的 openid 和配对码，agent 跑 `make_bot5.py allow <openid>`，你跑 `set_bot_env.ps1 -AllowUser <openid>`。之后 skill 仓库的 `sync_hermes.sh` 要把 bot5 加进私聊那一行（现在没改）。
 
      ```bash
@@ -414,10 +419,10 @@ python3 -I pipeline/merge_mineru.py
       - test-37 部分分式还是先写了通分后的整式，第 138 条只改到一半。
       - test-01（训练集）画的是 y(t) = 4/5 一条直线，没多少信息量。
     - 满意就告诉 agent 往下走（主会话再跟你确认先后，开会话 4）；不满意的题直接说。
-23. **换 key、填 bot5、同意改配置**（决策第 158–160 条；脚本已备好，线上没动，步骤在「Hermes 现状和回滚」的「备用 key、bot5、离线提醒」）：
-    - **先做**：自己运行 `python3 hermes/switch-gpt/push_keys.py`（加 `--check` 只看三个文件对不对，不发送），把三个新 key 录进台式机，录完私聊一个机器人确认能答。
+23. **填 bot5、同意重启和离线提醒**（决策第 158–160 条；录 key 和改 4 个配置 12-01 已做，剩下的步骤在「Hermes 现状和回滚」的「备用 key、bot5、离线提醒」）：
+    - **先做**：私聊 default、bot2 各一句，确认是 Opus 在答。
     - 在 QQ 开放平台重置 bot5 的 AppSecret，到建 bot5 那一步在隐藏输入里贴；bot5 的 AppID 那时一起填。
-    - 分别同意：改 4 个机器人的配置、建 bot5、重启 gateway、在 Mac 上装离线提醒。
+    - 分别同意：建 bot5、重启 gateway、在 Mac 上装离线提醒。
     - 各 key 设额度上限，兜底的另设额度提醒。
     - bot5 上线后要不要把它加进 `sync_hermes.sh`（以后推 SOUL 带上它）。
 24. **选三版卡片**（决策第 156 条，已做好）：内置浏览器开 `http://127.0.0.1:8780/`（没开就执行 `python3 -I 群聊/回放/会话11/compare3.py serve`），12 道，每道三版并排，点哪张更容易看懂，再点「其次」就能排先后（可以不点）。有学生照片，只在本机看。选完告诉 agent。哪版答错了另列在 `群聊/回放/会话11/核对.md`，**选完再看**，免得影响。
