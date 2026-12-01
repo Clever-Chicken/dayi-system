@@ -206,7 +206,7 @@ python3 -I pipeline/merge_mineru.py
   - 改后 `health.py` PASS（没重启，旧 pid 填的 0），`fallback check --live` 6 个备用都通（每个一次最小请求）。
   - **报错**：default、bot2 在原来的会话里（历史是 GPT 答的，里面带 GPT 的 `reasoning_content`）用 Opus 答，第一次是空回复（out=0），重试后中转站回 HTTP 200 加一段英文「The selected model cannot continue this conversation…」，Hermes 当成正常答案发给了用户，**没有切到备用**。SOUL 没变，11-25 用 Opus 答题是正常的。原因没查清：是 GPT 的 `reasoning_content`、图片，还是新 Opus key 的线路，要发真的 Opus 请求才分得开。bot3、bot4 的备用里也有 Opus，GPT 1 号坏了切过去可能同样报错；离线模拟没测到，因为是假服务器。
   - 读代码：模型、key、备用链每条消息重读；`api_max_retries` 建 agent 时才读，bot3、bot4 正在用的会话可能要等新会话或重启。
-- **备用 key、bot5、离线提醒（会话 11 线二，2026-12-01）**：第 1、2 步做完了（见上一条）；第 3 步的准备目录建好了，等你录 bot5 的 AppID、AppSecret 和 key；后面的发布、装补丁、重启、离线提醒各自要你同意才往下做。顺序照决策第 158 条，写在 `hermes/fallback_plan.py`。步骤：
+- **备用 key、bot5、离线提醒（会话 11 线二，2026-12-01）**：第 1、2 步做完了（见上一条）；第 3 步的 bot5 12-01 23:47 已发布、已连上，还差你私聊它一句、收进允许名单；装补丁、重启、离线提醒各自要你同意才往下做。顺序照决策第 158 条，写在 `hermes/fallback_plan.py`。步骤：
   1. **录 key**（你自己运行，key 存在 `~/.config/laogou/` 的 `opus`、`gpt1`、`gpt2`，权限 600；`gpt2` 是 GPT 兜底）。先用每个 key 各试调一次中转站（很短的一句，防文件存反），再列出要改什么，输入 y 才写，终端里只显示长度：
 
      ```bash
@@ -218,7 +218,7 @@ python3 -I pipeline/merge_mineru.py
      - 原 `.env` 留成同目录的 `.env.bak-key-<时间>`，命令会打印这一次的 stamp。半途断了：按机器人列出哪些写了，再跑一次会补上。要退回：`python3 hermes/switch-gpt/push_keys.py --restore key-<时间>`，退回的是旧 key（作废了就答不了）；`config.yaml` 已经用上新变量、或 `.env` 后来又改过的机器人它会拒绝，加 `--force` 才退。当前的留成 `.env.bak-key-<时间>-undone-<时刻>`。这些备份里有能用的 key，确认没问题后可以自己删。
      - 先只看三个文件对不对：加 `--check`；只加新变量、不动 `LAOGOU_KIRO_API_KEY`：加 `--new-only`；不试调：加 `--no-test`。
   2. **改配置**（12-01 19:37 已做）：工具照下面「回滚」第 1 步拷到 `%TEMP%\hermes\`，先 `set_fallback.py plan` 给你看要改的行，再 `apply --stamp <名字>`。每个机器人只改 `model.default`、`model.key_env`、`agent.api_max_retries`（2）、文件末尾一段 `fallback_providers`，bot4 另把 `display.suppress_warning_notifications` 改成 true。没录 key 的机器人它拒绝改。备份在 `backups\fallback-<名字>\`。
-  3. **bot5**（12-01 22:15 你同意后跑了 `stage`，准备目录 `profiles\.staging-bot5` 已建好、还没有 `.env`；23:40 以后只读核对：SOUL 和 bot2 一样，config 和 bot2 比只差 key 变量、重试 2 次、备用链、配对模式和空的允许名单，gateway 日志里没有它，四份 config 没变）：agent 跑 `make_bot5.py stage`；你运行 `set_bot_env.ps1`（AppID 明文、AppSecret 隐藏输入），再跑一次第 1 步的命令；agent 跑 `make_bot5.py publish`，gateway 30 秒内自己接上。先是配对模式，你私聊它一句，核对日志里的 openid 和配对码，agent 跑 `make_bot5.py allow <openid>`，你跑 `set_bot_env.ps1 -AllowUser <openid>`。之后 skill 仓库的 `sync_hermes.sh` 要把 bot5 加进私聊那一行（现在没改）。
+  3. **bot5**（12-01 22:15 `stage`；23:44 你录 AppID、AppSecret，23:45 录 key，stamp `key-20261201-234516`；23:47:42 你同意后 `publish`，4 秒后 gateway 自己接上，没重启（还是 pid 23908），日志里 `Now serving profile 'bot5'`，五个都连着，四份 config 没变。SOUL 和 bot2 一样，config 和 bot2 比只差 key 变量、重试 2 次、备用链、配对模式和空的允许名单，sha256 前 16 位 `104ec684670e4623`；插件还是旧版。录 key 那次 Opus 试调超时，两个 GPT 通。退回：`make_bot5.py remove --stamp <名字>`）：agent 跑 `make_bot5.py stage`；你运行 `set_bot_env.ps1`（AppID 明文、AppSecret 隐藏输入），再跑一次第 1 步的命令；agent 跑 `make_bot5.py publish`，gateway 30 秒内自己接上。先是配对模式，你私聊它一句，核对日志里的 openid 和配对码，agent 跑 `make_bot5.py allow <openid>`，你跑 `set_bot_env.ps1 -AllowUser <openid>`。之后 skill 仓库的 `sync_hermes.sh` 要把 bot5 加进私聊那一行（现在没改）。
 
      ```bash
      ssh -t win 'powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\hermes\switch-gpt\set_bot_env.ps1'
@@ -431,8 +431,8 @@ python3 -I pipeline/merge_mineru.py
     - 满意就告诉 agent 往下走（主会话再跟你确认先后，开会话 4）；不满意的题直接说。
 23. **填 bot5、同意重启和离线提醒**（决策第 158–160 条；录 key 和改 4 个配置 12-01 已做，剩下的步骤在「Hermes 现状和回滚」的「备用 key、bot5、离线提醒」）：
     - **Opus 在 Hermes 里为什么报错还没查清**：12-01 你判断是上游不稳，测试请求没发，default、bot2 先留在 gpt-6.2-sol。等 Claude 稳了再定 default、bot2 换不换回 Opus、bot3、bot4 的备用要不要保留 Opus；换之前先用全新的会话试一次。
-    - 在 QQ 开放平台重置 bot5 的 AppSecret，运行 `set_bot_env.ps1`（AppID 直接输，AppSecret 隐藏输入），再跑一次 `push_keys.py`，两条命令在「备用 key、bot5、离线提醒」第 3 步和第 1 步。建 bot5 已同意，准备目录已建好，就差这两条。
-    - 录好以后分别同意：发布 bot5、装补丁和重启 gateway（一起）、在 Mac 上装离线提醒。
+    - 私聊 bot5 一句（现在是配对模式，它只会回一个配对码），把配对码和发的时间告诉 agent；核对 openid 后 agent 跑 `make_bot5.py allow`，你跑 `set_bot_env.ps1 -AllowUser`。
+    - 分别同意：装补丁和重启 gateway（一起）、在 Mac 上装离线提醒。
     - default、bot2 各私聊一句，确认退回后 GPT 能答：12-01 19:43 到 23:40 日志里四个机器人都没有模型调用（四个都连着）。
     - 各 key 设额度上限，兜底的另设额度提醒。
     - bot5 上线后要不要把它加进 `sync_hermes.sh`（以后推 SOUL 带上它）。
