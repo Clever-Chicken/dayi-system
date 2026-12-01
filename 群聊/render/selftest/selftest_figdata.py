@@ -109,6 +109,7 @@ BAD = {   # 恶意或写坏的：整张图跳过，别的照出
     "字里挪位置": ("waveform", r'{"notes":["\raisebox{20em}{x}"],"curves":[{"pts":[[0,0],[1,1]]}]}'), "字里写 href": ("waveform", r'{"x":"\href{https://evil.example.com}{x}","curves":[{"pts":[[0,0],[1,1]]}]}'), "字里写 htmlData": ("waveform", r'{"x":"\htmlData{onclick=alert(1)}{z}","curves":[{"pts":[[0,0],[1,1]]}]}'),
     "字里占空白": ("waveform", r'{"y":"\kern-30em\smash{x}","curves":[{"pts":[[0,0],[1,1]]}]}'),
     "星号拼命令": ("waveform", r'{"notes":["\sma**sh{\ru**le[-19em]{20em}{29em}}"],"curves":[{"pts":[[0,0],[1,1]]}]}'), "字里写 @char": ("waveform", r'{"curves":[{"pts":[[0,0],[1,1]],"name":"\@char{55296}"}]}'),
+    "字里有表情": ("waveform", '{"curves":[{"pts":[[0,0],[1,1]],"name":"}' + "\U0001F600" * 12 + '"}]}'),
     "字里负间距": ("waveform", r'{"x":"a\!\!b","curves":[{"pts":[[0,0],[1,1]]}]}'), "字里 genfrac": ("waveform", r'{"title":"\genfrac{}{}{20em}{0}{}{}","curves":[{"pts":[[0,0],[1,1]]}]}'),
     "标值太多": ("waveform", json.dumps({"curves": [{"pts": [[0, 0], [1, 1]]}], "xticks": list(range(60)), "yticks": list(range(60)), "points": [[k, 1, "x"] for k in range(60)]})),
     "生成前就超": ("waveform", json.dumps({"curves": [{"segs": [{"from": k, "to": k + 1, "A": 1, "w": 200}for k in range(20)], "repeat": [20, 0, 20]}] * 8})),
@@ -264,6 +265,10 @@ def run_figdata() -> list[dict]:
     text = "结论。\n<<<CARD\n" + "".join(f"@@ {i}\n<<<FIG waveform\n" + '{"curves":[{"pts":[[0,0],[1,1]]}]}' + "\nFIG>>>\n" for i in range(40)) + "CARD>>>"
     with tempfile.TemporaryDirectory() as d:
         rep = render_reply.render_reply(text, Path(d))
+    with tempfile.TemporaryDirectory() as d:
+        rep2 = render_reply.render_reply("结论。\n<<<CARD\n@@ 看 \\(\\foo " + "\U0001F600" * 12 + "\\)\nCARD>>>", Path(d))
+        saved = json.loads((Path(d) / "report.json").read_text(encoding="utf-8"))
+    rows.append({"name": "写坏的公式带表情：卡片照出、报告写得完", "ok": bool(rep2["ok"]) and len(saved["katex_errors"]) == 1})
     rows.append({"name": f"一张卡片最多 {render_reply.MAX_DATA_FIGS} 张图，多的跳过、卡片照出", "ok": rep["ok"] and sum(f["ok"] for f in rep["figures"]) == render_reply.MAX_DATA_FIGS})
     res, _, dom = page(list(BAD.values()) + [GOOD["密序列"]])
     for (name, _), r in zip(BAD.items(), res):

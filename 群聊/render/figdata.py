@@ -236,6 +236,8 @@ def _label(raw, what: str) -> str:
     if len(s) > MAX_LABEL:
         raise FigError(f"{what}超过 {MAX_LABEL} 个字符")
     bad = next((m.group(1) for m in _TEX.finditer(s) if m.group(1) not in TEX_OK), None)
+    if any(ord(ch) > 0xFFFF for ch in s):
+        raise FigError(f"{what}里有表情或生僻字符")
     if bad is not None or "**" in s:        # ** 会在 card.clean 里删掉，删完可能拼出别的命令
         raise FigError(f"{what}里有不能用的 TeX 命令 {bad or '**'}"[:80])
     return s

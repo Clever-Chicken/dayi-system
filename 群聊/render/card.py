@@ -68,15 +68,16 @@ FORMAT_NOTES = (NOTE_DOLLAR, NOTE_BOLD, NOTE_UNPAIRED, NOTE_CLOSED)   # 算格�
 
 def clean(text: str, notes: list[str]) -> str:
     """删网址、\\href、\\url、Markdown 粗体记号；有像 HTML 标签的字就记一笔（照样按文字转义显示）。"""
+    bold = "**" in text
+    text = text.replace("**", "")          # 先去粗体记号，免得去掉以后拼出别的命令
     out = _HREF.sub(lambda m: m.group(1), text)
     out = _URLCMD.sub("[链接已删]", out)
     out = _CHAR.sub("", out)
     out = _URL.sub("[链接已删]", out)
     if out != text:
         notes.append("步骤里有网址或 \\href，已删掉")
-    if "**" in out:
+    if bold:
         notes.append(NOTE_BOLD)
-        out = out.replace("**", "")
     if _TAG.search(out):
         notes.append("步骤里有像 HTML 标签的字，按文字显示")
     return out
@@ -256,6 +257,8 @@ body{width:375px;color:var(--ink);font:15px/1.7 "PingFang SC","Microsoft YaHei",
 SCRIPT = """
 (function(){
   var errs=[], srcs=[];
+  // 半个代理项（KaTeX 的报错、截短的字里会有）换掉，不然 Chrome 的 --dump-dom 整页没有输出
+  function whole(s){return String(s).replace(/[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])|(?<![\\uD800-\\uDBFF])[\\uDC00-\\uDFFF]/g,'?');}
   var els=document.querySelectorAll('.tex');
   for(var i=0;i<els.length;i++){
     var el=els[i], tex=el.getAttribute('data-tex'), disp=el.classList.contains('display'), lab=!!el.closest('.flab');
@@ -264,7 +267,7 @@ SCRIPT = """
              macros:(disp||lab)?{}:{'\\\\dfrac':'\\\\tfrac'}};
     opt.macros['\\\\red']='\\\\textcolor{red}{#1}';
     try{katex.render(tex,el,opt);}catch(e){
-      errs.push(String(e&&e.message||e).slice(0,160));
+      errs.push(whole(String(e&&e.message||e).slice(0,160)));
       opt.throwOnError=false;
       try{katex.render(tex,el,opt);}catch(e2){el.textContent=tex;}
     }
@@ -294,7 +297,7 @@ SCRIPT = """
       var s=1, disp=el.classList.contains('display');
       if(k.scrollWidth>0&&k.clientWidth>0){s=Math.max(__MIN__,Math.floor(k.clientWidth/k.scrollWidth*100)/100);el.style.fontSize=s+'em';o=over();}
       while(o>1&&s>__MIN__){s=Math.max(__MIN__,Math.round((s-0.03)*100)/100);el.style.fontSize=s+'em';o=over();}
-      out.push({display:disp,scale:s,over_px:Math.max(0,Math.round(o)),tex:String(srcs[i]).slice(0,80)});
+      out.push({display:disp,scale:s,over_px:Math.max(0,Math.round(o)),tex:whole(String(srcs[i]).slice(0,80))});
     }
     document.body.setAttribute('data-fit',JSON.stringify(out));
   }
@@ -309,7 +312,13 @@ SCRIPT = """
     }
     document.body.setAttribute('data-box',JSON.stringify(box));
   }
-  function done(){measure();document.body.setAttribute('data-h',String(Math.ceil(document.querySelector('.card').getBoundingClientRect().height)));}
+  function tidy(){
+    var bad=document.querySelectorAll('.katex-error');
+    for(var i=0;i<bad.length;i++) bad[i].removeAttribute('title');
+    var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT), n;
+    while(n=w.nextNode()){if(n.parentNode.nodeName!=='SCRIPT'){var v=whole(n.nodeValue); if(v!==n.nodeValue) n.nodeValue=v;}}
+  }
+  function done(){tidy();measure();document.body.setAttribute('data-h',String(Math.ceil(document.querySelector('.card').getBoundingClientRect().height)));}
   if(document.fonts&&document.fonts.ready){document.fonts.ready.then(function(){fit();done();});}else{fit();done();}
 })();
 """.replace("__MIN__", str(MIN_SCALE))

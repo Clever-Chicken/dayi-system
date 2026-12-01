@@ -173,7 +173,7 @@ def render_reply(reply: str, outdir: Path, checks: bool = True) -> dict:
     report["formulas_clipped"] = [f for f in fit if f.get("over_px", 0) > 1]    # 缩到下限还超宽，右边被裁
     report["seconds"] = round(time.monotonic() - t0, 2)
     report["ok"] = bool(parsed.text) and (not parsed.has_card or bool(report["card"] and report["card"].get("ok")))
-    (outdir / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+    (outdir / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8", errors="replace")
     return report
 
 
