@@ -206,7 +206,7 @@ python3 -I pipeline/merge_mineru.py
   - 改后 `health.py` PASS（没重启，旧 pid 填的 0），`fallback check --live` 6 个备用都通（每个一次最小请求）。
   - **报错**：default、bot2 在原来的会话里（历史是 GPT 答的，里面带 GPT 的 `reasoning_content`）用 Opus 答，第一次是空回复（out=0），重试后中转站回 HTTP 200 加一段英文「The selected model cannot continue this conversation…」，Hermes 当成正常答案发给了用户，**没有切到备用**。SOUL 没变，11-25 用 Opus 答题是正常的。原因没查清：是 GPT 的 `reasoning_content`、图片，还是新 Opus key 的线路，要发真的 Opus 请求才分得开。bot3、bot4 的备用里也有 Opus，GPT 1 号坏了切过去可能同样报错；离线模拟没测到，因为是假服务器。
   - 读代码：模型、key、备用链每条消息重读；`api_max_retries` 建 agent 时才读，bot3、bot4 正在用的会话可能要等新会话或重启。
-- **备用 key、bot5、离线提醒（会话 11 线二，2026-12-01）**：第 1、2 步做完了（见上一条）；第 3 步的 bot5 12-01 23:47 已发布、已连上，允许名单只有你，12-02 00:00 你私聊它，gpt-6.2-sol 答了；装补丁、重启、离线提醒各自要你同意才往下做。顺序照决策第 158 条，写在 `hermes/fallback_plan.py`。步骤：
+- **备用 key、bot5、离线提醒（会话 11 线二，2026-12-01）**：第 1、2 步做完了（见上一条）；第 3 步的 bot5 12-01 23:47 已发布、已连上，允许名单只有你，12-02 00:00 你私聊它，gpt-6.2-sol 答了；补丁 12-02 装好、已重启；离线提醒要你同意才装。顺序照决策第 158 条，写在 `hermes/fallback_plan.py`。步骤：
   1. **录 key**（你自己运行，key 存在 `~/.config/laogou/` 的 `opus`、`gpt1`、`gpt2`，权限 600；`gpt2` 是 GPT 兜底）。先用每个 key 各试调一次中转站（很短的一句，防文件存反），再列出要改什么，输入 y 才写，终端里只显示长度：
 
      ```bash
@@ -218,7 +218,7 @@ python3 -I pipeline/merge_mineru.py
      - 原 `.env` 留成同目录的 `.env.bak-key-<时间>`，命令会打印这一次的 stamp。半途断了：按机器人列出哪些写了，再跑一次会补上。要退回：`python3 hermes/switch-gpt/push_keys.py --restore key-<时间>`，退回的是旧 key（作废了就答不了）；`config.yaml` 已经用上新变量、或 `.env` 后来又改过的机器人它会拒绝，加 `--force` 才退。当前的留成 `.env.bak-key-<时间>-undone-<时刻>`。这些备份里有能用的 key，确认没问题后可以自己删。
      - 先只看三个文件对不对：加 `--check`；只加新变量、不动 `LAOGOU_KIRO_API_KEY`：加 `--new-only`；不试调：加 `--no-test`。
   2. **改配置**（12-01 19:37 已做）：工具照下面「回滚」第 1 步拷到 `%TEMP%\hermes\`，先 `set_fallback.py plan` 给你看要改的行，再 `apply --stamp <名字>`。每个机器人只改 `model.default`、`model.key_env`、`agent.api_max_retries`（2）、文件末尾一段 `fallback_providers`，bot4 另把 `display.suppress_warning_notifications` 改成 true。没录 key 的机器人它拒绝改。备份在 `backups\fallback-<名字>\`。
-  3. **bot5**（12-01 22:15 `stage`；23:44 你录 AppID、AppSecret，23:45 录 key，stamp `key-20261201-234516`；23:47:42 你同意后 `publish`，4 秒后 gateway 自己接上，没重启（还是 pid 23908），日志里 `Now serving profile 'bot5'`，五个都连着，四份 config 没变。SOUL 和 bot2 一样，config 和 bot2 比只差 key 变量、重试 2 次、备用链、配对模式和空的允许名单，sha256 前 16 位 `104ec684670e4623`；插件还是旧版。录 key 那次 Opus 试调超时，两个 GPT 通。退回：`make_bot5.py remove --stamp <名字>`。23:55:58 用配对码核对过 openid（码的哈希一致，bot5 日志里只有这一个陌生号），跑了 `allow`，只改 `dm_policy` 和 `allow_from`，sha256 前 16 位变成 `d9c930167f1428c7`，备份 `backups\bot5-allow-20261201-235558`；gateway 重扫了 bot5，没重启。正在跑的 adapter 内存里还是配对模式：重启前陌生人仍会拿到配对码，但得不到回答（读代码得的）。每个机器人有自己的日志目录 `profiles\<机器人>\logs`，bot5 的报错在那里，`health.py` 只看主日志。23:58 你跑 `-AllowUser`，备份 `.env.bak-allow-20261201-235857`；12-02 00:00:18 你私聊它，走的 gpt-6.2-sol，12.7 秒，没有报错；00:02 `fallback check --live` 两个备用都通（Opus 13.3 秒、GPT 1 号 4.2 秒，各一次最小请求），config 没变）：agent 跑 `make_bot5.py stage`；你运行 `set_bot_env.ps1`（AppID 明文、AppSecret 隐藏输入），再跑一次第 1 步的命令；agent 跑 `make_bot5.py publish`，gateway 30 秒内自己接上。先是配对模式，你私聊它一句，核对日志里的 openid 和配对码，agent 跑 `make_bot5.py allow <openid>`，你跑 `set_bot_env.ps1 -AllowUser <openid>`。之后 skill 仓库的 `sync_hermes.sh` 要把 bot5 加进私聊那一行（现在没改）。
+  3. **bot5**（12-01 22:15 `stage`；23:44 你录 AppID、AppSecret，23:45 录 key，stamp `key-20261201-234516`；23:47:42 你同意后 `publish`，4 秒后 gateway 自己接上，没重启（还是 pid 23908），日志里 `Now serving profile 'bot5'`，五个都连着，四份 config 没变。SOUL 和 bot2 一样，config 和 bot2 比只差 key 变量、重试 2 次、备用链、配对模式和空的允许名单，sha256 前 16 位 `104ec684670e4623`；插件还是旧版。录 key 那次 Opus 试调超时，两个 GPT 通。退回：`make_bot5.py remove --stamp <名字>`。23:55:58 用配对码核对过 openid（码的哈希一致，bot5 日志里只有这一个陌生号），跑了 `allow`，只改 `dm_policy` 和 `allow_from`，sha256 前 16 位变成 `d9c930167f1428c7`，备份 `backups\bot5-allow-20261201-235558`；gateway 重扫了 bot5，没重启。12-02 00:11 重启后 bot5 读的是允许名单，陌生人私聊它什么都收不到（读代码得的，没拿别的号试）。每个机器人有自己的日志目录 `profiles\<机器人>\logs`，bot5 的报错在那里，`health.py` 只看主日志。23:58 你跑 `-AllowUser`，备份 `.env.bak-allow-20261201-235857`；12-02 00:00:18 你私聊它，走的 gpt-6.2-sol，12.7 秒，没有报错；00:02 `fallback check --live` 两个备用都通（Opus 13.3 秒、GPT 1 号 4.2 秒，各一次最小请求），config 没变）：agent 跑 `make_bot5.py stage`；你运行 `set_bot_env.ps1`（AppID 明文、AppSecret 隐藏输入），再跑一次第 1 步的命令；agent 跑 `make_bot5.py publish`，gateway 30 秒内自己接上。先是配对模式，你私聊它一句，核对日志里的 openid 和配对码，agent 跑 `make_bot5.py allow <openid>`，你跑 `set_bot_env.ps1 -AllowUser <openid>`。之后 skill 仓库的 `sync_hermes.sh` 要把 bot5 加进私聊那一行（现在没改）。
 
      ```bash
      ssh -t win 'powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\hermes\switch-gpt\set_bot_env.ps1'
@@ -228,14 +228,16 @@ python3 -I pipeline/merge_mineru.py
   5. **离线提醒**（你同意后装，装在这台 Mac）：`python3 -I hermes/watch_offline.py --install`，每 10 分钟只读看一次，连续 2 次不对弹一次通知，恢复再弹一次；`--test` 弹一条试试，`--uninstall` 撤掉。脚本里 `BOTS` 已加上 bot5（12-02）。撤掉 bot5（`make_bot5.py remove`）时要把它从 `BOTS` 去掉、再 `--install` 一次，不然它一直算没连上，提醒一次以后别的机器人再掉线也不会弹。
   - **退回**：`set_fallback.py rollback --stamp <名字>`（退回后又用 `LAOGOU_KIRO_API_KEY`，第 1 步录过以后它是 GPT 1 号，能用），然后重启、跑 `health.py`；bot5 用 `make_bot5.py remove --stamp <名字>`，改名成 `profiles\.removed-bot5-<名字>`，gateway 不认；`.env` 用第 1 步的 `--restore`。
   - **测过的**（都在临时目录、假 key、本机假服务器，没联中转站）：
-    - **中转站把拒绝写成正常文字**（12-01 的报错）：补丁在 `hermes/qq-forward-threads/relay_refusal.py`（插件 1.1 版），写好、离线测过，**没装到台式机；你定了和 bot5 一起装**。
+    - **中转站把拒绝写成正常文字**（12-01 的报错）：补丁在 `hermes/qq-forward-threads/relay_refusal.py`（插件 1.1 版），12-02 00:10 装到五个机器人（插件 1.1 版），00:11 重启生效（约 11 秒断线）。
       - 认法：整段回复就是那段固定文字（只有时间可以不同，两处要一样），而且中转站报了用量、输入加输出合计 0 个 token。两个机器人会话里存的 4 条真实拒绝都认得出来，5 条正常答案都不认。学生让模型照抄那段话不会触发（照抄要花 token）；没报用量的回复也不动。别的说法照旧当答案发出去。
       - 认出来后走 Hermes 自己的拒绝路线：换下一个备用，那一轮不存进会话。会话里 Opus 一直拒绝时，每条消息先问一次 Opus 再切。答案写到一半被拒，前半段留着，后半段由备用接着写；备用也都这样时，前半段丢掉，用户看到下一条的提示。
       - 全部拒绝时，用户看到 Hermes 的英文「safety filter」提示，**末尾带着那段英文原文**；bot4 进群前要在发送那一步拦，和「三跳全坏」那句英文一起。
       - 它对整个 gateway 进程生效（四个机器人都管）；改它、撤它都要重启。只在回复不逐字流式发出时管用（QQ 的 `streaming.enabled` 是 false）。
       - **测过的**（台式机，假 key、假服务器）：`test_fallback.py --refusal-only`（不装补丁时复现了报错；装上后各种拒绝都由下一跳答，正常答案不动）、`test_offline.py`、`check_compat.py`；故意改坏 13 处，测试每处都报错。`deploy.py rollback` 原来退回旧插件以后不重新启用，一起修了（用假目录测过）。
       - **审查**：两轴审查和安全审查共三遍，意见都改了（匹配收成固定文字、用量改成必须报了且为 0、测试补成改坏就会失败）；第三遍之后只按意见修、重跑了全部测试，没再审。安全审查认为装到私聊机器人没有要拦的；群里要先把拒绝提示换成固定中文、在发送那一步过滤。
-      - 装的时候：`deploy.py deploy --plugin`，之前备份，之后核对四份 config 的 sha256（`plugins enable` 可能重写 config），再重启 gateway 才生效，**都要你同意**。重启后 `health.py` 要看到 `relay_refusal_active`。
+      - 装的经过：12-02 00:10 先备份五份 config、SOUL、旧插件到 `backups\relay-20261202\`，再 `deploy.py deploy --stamp relay-20261202 --plugin`（自己又备份到 `backups\qa-relay-20261202\`，`plugins enable` 打印 already enabled），五份 config、SOUL 的 sha256 都没变；00:11 重启，`health.py` PASS（新 pid 12556，`relay_refusal_active` 为 true），五个机器人自己的日志里没有报错。装插件会清掉 default 插件目录里的 `health.py`、`deploy.py`、`restart.ps1`、`check_compat.py`，已拷回。
+      - **退回**：`deploy.py rollback --stamp relay-20261202`（退插件、SOUL，重新启用），再重启、跑 `health.py`；config 没动过，不用退，万一被改了从 `backups\relay-20261202\` 拷回。
+      - 真 Opus 拒绝没法主动造，装上以后要等它真发生，才能在日志里看到 `qa-relay-refusal`。
       - 没做：Hermes 会把历史里 GPT 的 `reasoning_content` 原样发给中转站上的 Opus（12-01 用 Hermes 自己的转换函数离线量到的，字段在请求里）。它是不是被拒的原因，要发真的 Opus 请求才知道。
     - `test_fallback.py`：每个机器人从第一跳到最后一跳逐个弄坏，走的顺序和用的 key 都对；500、401、402、429、断流、直接断开都接得上；图和 xhigh 每一跳都带着；`suppress_warning_notifications` 打开后切换提示和「自动重试」提示都过不了 gateway 那道判断，关着时过得了。
     - `api_max_retries` 实测（主力坏掉、备用答上来）：500 时主力收到 2、3、4 次请求（设 1、2、3），用 0.1、3.1、7.5 秒；断流时 3、6、9 次，3.1、8.3、16.1 秒。设 2 比现在的 3 快约一倍。
@@ -431,7 +433,7 @@ python3 -I pipeline/merge_mineru.py
     - 满意就告诉 agent 往下走（主会话再跟你确认先后，开会话 4）；不满意的题直接说。
 23. **填 bot5、同意重启和离线提醒**（决策第 158–160 条；录 key 和改 4 个配置 12-01 已做，剩下的步骤在「Hermes 现状和回滚」的「备用 key、bot5、离线提醒」）：
     - **Opus 在 Hermes 里为什么报错还没查清**：12-01 你判断是上游不稳，测试请求没发，default、bot2 先留在 gpt-6.2-sol。等 Claude 稳了再定 default、bot2 换不换回 Opus、bot3、bot4 的备用要不要保留 Opus；换之前先用全新的会话试一次。
-    - 分别同意：装补丁和重启 gateway（一起）、在 Mac 上装离线提醒。
+    - 同意在 Mac 上装离线提醒（补丁 12-02 已装、已重启）。
     - default、bot2 各私聊一句，确认退回后 GPT 能答：12-01 19:43 到 23:40 日志里四个机器人都没有模型调用（四个都连着）。
     - 各 key 设额度上限，兜底的另设额度提醒。
     - bot5 上线后要不要把它加进 `sync_hermes.sh`（以后推 SOUL 带上它）。
