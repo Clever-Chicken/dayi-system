@@ -33,4 +33,17 @@ check("QQ _ingest still builds the event with message_id and dispatches via hand
 q = inspect.getsource(QA.QQAdapter._process_quoted_context)
 check("quoted replies still start with [Quoted message]:", '"[Quoted message]:' in q)
 check("reply anchor for qqbot is the triggering message id", "return getattr(event, \"message_id\", None)" in inspect.getsource(B._reply_anchor_for_event))
+from agent import turn_response_check as TR, turn_truncation as TT
+dfr = TR._derive_finish_reason
+dfr = getattr(dfr, "__wrapped__", dfr)
+check("_derive_finish_reason(agent, response, messages)", list(inspect.signature(dfr).parameters) == ["agent", "response", "messages"])
+check("_derive_finish_reason reads agent._get_transport() and transport.normalize_response(response)", "agent._get_transport()" in inspect.getsource(dfr) and "transport.normalize_response(response)" in inspect.getsource(dfr))
+from agent.transports.types import NormalizedResponse
+check("a normalized response has .content and .tool_calls", {"content", "tool_calls"} <= set(getattr(NormalizedResponse, "__annotations__", {})))
+from hermes_cli import plugins_loader as PL
+check("plugins are loaded as packages (from . import relay_refusal)", "submodule_search_locations=[str(plugin_dir)]" in inspect.getsource(PL))
+chk = inspect.getsource(TR.check_api_response)
+check("check_api_response calls it by name and sends content_filter to handle_content_policy_refusal",
+      "finish_reason = _derive_finish_reason(agent, response, messages)" in chk and 'if finish_reason == "content_filter":' in chk and "handle_content_policy_refusal(" in chk)
+check("handle_content_policy_refusal tries the fallback", "_try_activate_fallback(" in inspect.getsource(TT.handle_content_policy_refusal))
 sys.exit(0 if ok else 1)

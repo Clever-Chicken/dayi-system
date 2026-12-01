@@ -228,6 +228,11 @@ python3 -I pipeline/merge_mineru.py
   5. **离线提醒**（你同意后装，装在这台 Mac）：`python3 -I hermes/watch_offline.py --install`，每 10 分钟只读看一次，连续 2 次不对弹一次通知，恢复再弹一次；`--test` 弹一条试试，`--uninstall` 撤掉。bot5 上线后把脚本里 `BOTS` 加上 bot5 再装一次。
   - **退回**：`set_fallback.py rollback --stamp <名字>`（退回后又用 `LAOGOU_KIRO_API_KEY`，第 1 步录过以后它是 GPT 1 号，能用），然后重启、跑 `health.py`；bot5 用 `make_bot5.py remove --stamp <名字>`，改名成 `profiles\.removed-bot5-<名字>`，gateway 不认；`.env` 用第 1 步的 `--restore`。
   - **测过的**（都在临时目录、假 key、本机假服务器，没联中转站）：
+    - **中转站把拒绝写成正常文字**（12-01 的报错）：补丁在 `hermes/qq-forward-threads/relay_refusal.py`（插件 1.1 版），**写好、离线测过、过了两轴审查和安全审查（按安全审查的意见收紧匹配以后只重测、没再审），没装到台式机**。整段回复就是那句英文（只有时间可以不同）、而且中转站报 0 个输出 token 时，才当成拒绝，走 Hermes 自己的拒绝路线：换下一个备用，那一轮不存进会话。学生让模型照抄那句话不会触发（有输出 token）。
+      - `test_fallback.py --refusal-only`（假服务器、假 key）：不装补丁时 Hermes 把那句话当答案发出去（对照，复现了报错）；装上后 Opus 拒绝就由下一跳答，第一次空回复、GPT 1 号和 Opus 都拒绝也接得上；正常答案、只引用那句话的答案都不动。补丁自己出错，答案照常。
+      - 每条消息先问一次 Opus 再切，被拒的会话每条约多几秒。全部拒绝时用户看到 Hermes 的英文「safety filter」提示，里面带着那句英文；bot4 进群前要拦（待办）。只在回复不逐字流式发出时管用（QQ 现在没开）。
+      - 装的时候：`deploy.py deploy --plugin`，之前备份、之后核对四份 config 的 sha256（`plugins enable` 可能重写 config），再重启 gateway 才生效，**都要你同意**。
+      - 没做：Hermes 会把历史里 GPT 的 `reasoning_content` 原样发给中转站上的 Opus（12-01 用 Hermes 自己的转换函数离线量到的，字段在请求里）。它是不是被拒的原因，要发真的 Opus 请求才知道。
     - `test_fallback.py`：每个机器人从第一跳到最后一跳逐个弄坏，走的顺序和用的 key 都对；500、401、402、429、断流、直接断开都接得上；图和 xhigh 每一跳都带着；`suppress_warning_notifications` 打开后切换提示和「自动重试」提示都过不了 gateway 那道判断，关着时过得了。
     - `api_max_retries` 实测（主力坏掉、备用答上来）：500 时主力收到 2、3、4 次请求（设 1、2、3），用 0.1、3.1、7.5 秒；断流时 3、6、9 次，3.1、8.3、16.1 秒。设 2 比现在的 3 快约一倍。
     - 三跳全坏时 Hermes 会自己等 15、30、60、60、60 秒再试最多 5 轮（`agent.auto_recovery_cycles` 默认 5，没改），最后给聊天发一句英文的报错，bot4 接群前要在插件里接住。

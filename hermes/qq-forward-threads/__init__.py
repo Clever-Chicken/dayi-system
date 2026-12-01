@@ -12,6 +12,7 @@ How: on load the plugin wraps ``BasePlatformAdapter.handle_message`` (the adapte
 derives the session key and the busy/queue decision) and, on the first QQ event, the QQ adapter
 class's ``send`` (to remember which reply belongs to which thread). Source files are not edited.
 Any exception inside the plugin falls back to the original, unmodified behaviour.
+Separate from the routing: ``relay_refusal.py`` turns the relay's refusal notice into a fallback switch.
 Check after ``hermes update``: ``check_compat.py`` next to this file.
 """
 from __future__ import annotations
@@ -230,3 +231,11 @@ def register(ctx):
     except Exception as exc:
         _marker(error=str(exc))
         logger.warning("qq-forward-threads: not installed, QQ keeps one session per chat: %s", exc, exc_info=True)
+    try:  # separate from the routing above: one failing must not take the other down
+        from . import relay_refusal
+        installed = relay_refusal.install()
+        _marker(relay_refusal="installed" if installed else "already")
+        if installed:
+            logger.info("qa-relay-refusal: loaded")
+    except Exception as exc:
+        logger.warning("qa-relay-refusal: not installed: %s", exc, exc_info=True)

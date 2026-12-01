@@ -1,6 +1,6 @@
 """Gateway health after a restart: python health.py <old_pid> [<since 'YYYY-MM-DD HH:MM:SS' local>] [--no-bot5]
 PASS needs: new pid alive and != old, gateway_state running, the qqbot platforms of default, bot2, bot3, bot4 (and bot5, once profiles\\bot5 exists, unless --no-bot5) connected,
-no Traceback in gateway.log/errors.log after <since>, and a plugin marker line from the gateway's own pid (plugin-state/qq_forward_threads.loaded.jsonl)."""
+no Traceback or "qa-relay-refusal" failure in gateway.log/errors.log after <since>, and a plugin marker line from the gateway's own pid (plugin-state/qq_forward_threads.loaded.jsonl)."""
 import json, os, re, sys, time
 H = os.path.join(os.environ["LOCALAPPDATA"], "hermes")
 args = [x for x in sys.argv[1:] if x != "--no-bot5"]
@@ -34,7 +34,7 @@ def tail_after(f):
         if on: keep.append(l)
     return keep
 g, e = tail_after("gateway.log"), tail_after("errors.log")
-res["tracebacks"] = [l[:200] for l in g + e if "Traceback" in l or "qq-forward-threads: routing failed" in l or "qq-forward-threads: not installed" in l][:5]
+res["tracebacks"] = [l[:200] for l in g + e if "Traceback" in l or "qq-forward-threads: routing failed" in l or "qq-forward-threads: not installed" in l or "qa-relay-refusal: not installed" in l or "qa-relay-refusal: check failed" in l][:5]
 marks = []
 try:
     for l in open(os.path.join(H, "plugin-state", "qq_forward_threads.loaded.jsonl"), encoding="utf-8"):
@@ -45,5 +45,7 @@ except FileNotFoundError:
 # the gateway process itself must have the patch: a marker line from its pid (startup load or a later reload)
 res["plugin_active_in_gateway"] = any(str(m.get("pid")) == pid and (m.get("installed_now") or m.get("already_patched")) for m in marks)
 res["plugin_loaded"] = res["plugin_active_in_gateway"]
+# shown only, not part of PASS: plugin versions before 1.1 have no relay_refusal.py
+res["relay_refusal_active"] = any(str(m.get("pid")) == pid and m.get("relay_refusal") for m in marks)
 res["PASS"] = bool(res["pid_changed"] and res["pid_alive"] and res["gateway_state"] == "running" and res["all_connected"] and not res["tracebacks"] and res["plugin_loaded"])
 print(json.dumps(res, ensure_ascii=False, indent=1))
