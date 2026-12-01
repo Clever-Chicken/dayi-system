@@ -17,7 +17,7 @@ STATE = os.path.join(DIR, "state.json")
 PLIST = os.path.expanduser(f"~/Library/LaunchAgents/{LABEL}.plist")
 LOG = os.path.expanduser("~/Library/Logs/hermes-watch.log")
 HOST, EVERY, MISSES = "win", 600, 2
-BOTS = ("default", "bot2", "bot3", "bot4")      # must be connected; add "bot5" once it is live, then --install again
+BOTS = ("default", "bot2", "bot3", "bot4", "bot5")      # must be connected; after a change here: --install again
 STALE = 3 * EVERY              # a miss older than this does not count as "in a row" (the Mac slept in between)
 PS = ("$s = Get-Content -Raw -Encoding UTF8 \"$env:LOCALAPPDATA\\hermes\\gateway_state.json\" | ConvertFrom-Json; "
       "$p = @{}; foreach ($x in $s.platforms.PSObject.Properties) { $p[$x.Name] = $x.Value.state }; "

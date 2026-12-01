@@ -139,8 +139,9 @@ with tempfile.TemporaryDirectory() as home:
 
 # ---- watch_offline
 import watch_offline as W
-good = {"pid": 1, "gateway_state": "running", "pid_alive": True, "platforms": {p: "connected" for p in ("qqbot", "bot2:qqbot", "bot3:qqbot", "bot4:qqbot")}}
-check("watch: all connected is fine, also with bot5 there too", W.judge(good) == "" and W.judge({**good, "platforms": {**good["platforms"], "bot5:qqbot": "connected"}}) == "")
+good = {"pid": 1, "gateway_state": "running", "pid_alive": True, "platforms": {p: "connected" for p in ("qqbot", "bot2:qqbot", "bot3:qqbot", "bot4:qqbot", "bot5:qqbot")}}
+check("watch: all five connected is fine, any one of them missing is reported by name", W.judge(good) == "" and all(
+    W.judge({**good, "platforms": {k: v for k, v in good["platforms"].items() if k != ("qqbot" if b == "default" else f"{b}:qqbot")}}) == f"没连上：{b}" for b in ("default", "bot2", "bot3", "bot4", "bot5")))
 check("watch: one bot down, dead pid, stopped, a bot missing from the state are reported by name", W.judge({**good, "platforms": {k: v for k, v in good["platforms"].items() if k != "bot4:qqbot"}}) == "没连上：bot4" and all(W.judge(x) for x in (
     {**good, "platforms": {**good["platforms"], "bot3:qqbot": "retrying"}}, {**good, "pid_alive": False}, {**good, "gateway_state": "stopped"}, {**good, "platforms": None}, None, [])))
 def play(seq, gap=600):
