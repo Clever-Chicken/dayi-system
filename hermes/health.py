@@ -1,9 +1,10 @@
-"""Gateway health after a restart: python health.py <old_pid> [<since 'YYYY-MM-DD HH:MM:SS' local>]
-PASS needs: new pid alive and != old, gateway_state running, all 4 qqbot platforms connected,
+"""Gateway health after a restart: python health.py <old_pid> [<since 'YYYY-MM-DD HH:MM:SS' local>] [--no-bot5]
+PASS needs: new pid alive and != old, gateway_state running, the qqbot platforms of default, bot2, bot3, bot4 (and bot5, once profiles\\bot5 exists, unless --no-bot5) connected,
 no Traceback in gateway.log/errors.log after <since>, and a plugin marker line from the gateway's own pid (plugin-state/qq_forward_threads.loaded.jsonl)."""
 import json, os, re, sys, time
 H = os.path.join(os.environ["LOCALAPPDATA"], "hermes")
-old_pid, since = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else "")
+args = [x for x in sys.argv[1:] if x != "--no-bot5"]
+old_pid, since = args[0], (args[1] if len(args) > 1 else "")
 res = {}
 try:
     st = json.load(open(os.path.join(H, "gateway_state.json"), encoding="utf-8"))
@@ -18,7 +19,11 @@ res["pid_alive"] = pid in alive
 res["gateway_state"] = st.get("gateway_state")
 plats = st.get("platforms") or {}
 res["platforms"] = {k: v.get("state") for k, v in plats.items()}
-res["all_connected"] = len(plats) >= 4 and all(v.get("state") == "connected" for v in plats.values())
+bots = ["default", "bot2", "bot3", "bot4"]
+if os.path.exists(os.path.join(H, "profiles", "bot5", "config.yaml")) and "--no-bot5" not in sys.argv: bots.append("bot5")
+want = {"qqbot" if p == "default" else f"{p}:qqbot" for p in bots}
+res["missing"] = sorted(k for k in want if (plats.get(k) or {}).get("state") != "connected")
+res["all_connected"] = not res["missing"] and all(v.get("state") == "connected" for k, v in plats.items() if k != "bot5:qqbot" or "bot5" in bots)
 def tail_after(f):
     try: lines = open(os.path.join(H, "logs", f), encoding="utf-8", errors="replace").read().splitlines()
     except FileNotFoundError: return []

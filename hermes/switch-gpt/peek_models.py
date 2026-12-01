@@ -1,4 +1,4 @@
-"""Read-only. For default/bot2/bot3/bot4: config sha256, model/provider sections with secrets redacted,
+"""Read-only. For default/bot2/bot3/bot4/bot5 (those that exist): config sha256, model/provider sections with secrets redacted,
 and from .env only the NAMES of *_API_KEY / *_BASE_URL variables (never values)."""
 import hashlib, json, os, re, sys
 H = os.path.join(os.environ["LOCALAPPDATA"], "hermes")
@@ -14,7 +14,7 @@ def red(o, k=""):
     if isinstance(o, dict): return {kk: red(v, kk) for kk, v in o.items()}
     if isinstance(o, list): return [red(v, k) for v in o[:20]]
     return o
-for p in ("default", "bot2", "bot3", "bot4"):
+for p in ("default", "bot2", "bot3", "bot4", "bot5"):
     d = H if p == "default" else os.path.join(H, "profiles", p)
     cf = os.path.join(d, "config.yaml")
     print("=====", p, cf)
@@ -23,7 +23,7 @@ for p in ("default", "bot2", "bot3", "bot4"):
     raw = open(cf, "rb").read()
     print("  sha256", hashlib.sha256(raw).hexdigest()[:16], "size", len(raw))
     c = yaml.safe_load(raw.decode("utf-8"))
-    for k in ("model", "providers", "custom_providers", "fallback_model"):
+    for k in ("model", "providers", "custom_providers", "fallback_providers", "fallback_model"):
         if k in c: print(" ", k, json.dumps(red(c[k]), ensure_ascii=False, default=str)[:1200])
     lines = raw.decode("utf-8").split("\n")
     print("  model.default lines:", [i + 1 for i, l in enumerate(lines) if re.match(r'^  default: ', l.rstrip("\r"))])

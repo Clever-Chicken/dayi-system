@@ -1,5 +1,5 @@
 """Replace one profile's config.yaml model.default line as text (no YAML re-dump).
-python set_model.py <profile> <old> <new>      profile: default | bot2 | bot3 | bot4
+python set_model.py <profile> <old> <new>      profile: default | bot2 | bot3 | bot4 | bot5
 Refuses unless exactly one line matches and the parsed diff is model.default only."""
 import hashlib, os, sys
 H = os.path.join(os.environ["LOCALAPPDATA"], "hermes")

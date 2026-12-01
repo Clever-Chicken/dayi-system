@@ -1,4 +1,4 @@
-"""Deploy (or roll back) qq-forward-threads and the new SOUL.md on all 4 Hermes bots.
+"""Deploy (or roll back) qq-forward-threads and the new SOUL.md on every Hermes bot (default, bot2-bot4, and bot5 once it exists).
 Run on the desktop with Hermes' python. Does NOT restart the gateway (restart.ps1 does).
 
   python deploy.py deploy  --stamp 20261125 --plugin <dir> [--soul <file>]
@@ -8,10 +8,11 @@ Backups: %LOCALAPPDATA%\\hermes\\backups\\qa-<stamp>\\<profile>\\SOUL.md (+ plug
 import argparse, json, os, shutil, subprocess, sys
 H = os.path.join(os.environ["LOCALAPPDATA"], "hermes")
 PY = os.path.join(H, "tools", "python-3.14.9+20261021-win32-x64", "python.exe")
-PROFILES = ["default", "bot2", "bot3", "bot4"]
 NAME = "qq-forward-threads"
 
 def base(p): return H if p == "default" else os.path.join(H, "profiles", p)
+
+PROFILES = ["default", "bot2", "bot3", "bot4"] + (["bot5"] if os.path.exists(os.path.join(base("bot5"), "config.yaml")) else [])
 
 def cli(p, *args):
     env = dict(os.environ, HERMES_HOME=H, PYTHONIOENCODING="utf-8",
@@ -45,6 +46,9 @@ def rollback(a):
     out = {}
     for p in PROFILES:
         b, d = base(p), os.path.join(bk, p)
+        if not os.path.isdir(d):             # this bot is newer than the backup: nothing to go back to, leave it alone
+            out[p] = {"skipped": f"no backup in {d}"}
+            continue
         code, txt = cli(p, "plugins", "disable", NAME)
         shutil.rmtree(os.path.join(b, "plugins", NAME), ignore_errors=True)
         if os.path.exists(os.path.join(d, NAME)):

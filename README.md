@@ -200,6 +200,29 @@ python3 -I pipeline/merge_mineru.py
       ```
 
     - **退 key**：把 `.env.bak-gpt-20261129-1240` 拷回 `.env`。旧 key 要是已经在中转站作废了，退回去也用不了，这时只退模型、key 留新的。
+- **备用 key、bot5、离线提醒（会话 11 线二，2026-12-01）：脚本写好、测过，线上一处都没改**，要你同意才往下做。顺序照决策第 158 条，写在 `hermes/fallback_plan.py`。步骤：
+  1. **录 key**（你自己运行，key 存在 `~/.config/laogou/` 的 `opus`、`gpt1`、`gpt2`，权限 600；`gpt2` 是 GPT 兜底）。只往各 `.env` 加三个新变量，机器人还不会用到：
+
+     ```bash
+     python3 hermes/switch-gpt/push_keys.py
+     ```
+
+     原 `.env` 留成同目录的 `.env.bak-key-<时间>`。终端里只显示长度。gateway 会发现 `.env` 变了、重扫一遍那个机器人（11-29 换 key 时日志里有过，没有断开）。
+  2. **改配置**（你同意后 agent 做）：工具照下面「回滚」第 1 步拷到 `%TEMP%\hermes\`，先 `set_fallback.py plan` 给你看要改的行，再 `apply --stamp <名字>`。每个机器人只改 `model.default`、`model.key_env`、`agent.api_max_retries`（2）、文件末尾一段 `fallback_providers`，bot4 另把 `display.suppress_warning_notifications` 改成 true。没录 key 的机器人它拒绝改。备份在 `backups\fallback-<名字>\`。
+  3. **bot5**：agent 跑 `make_bot5.py stage`；你运行 `set_bot_env.ps1`（AppID 明文、AppSecret 隐藏输入），再跑一次第 1 步的命令；agent 跑 `make_bot5.py publish`，gateway 30 秒内自己接上。先是配对模式，你私聊它一句，核对日志里的 openid 和配对码，agent 跑 `make_bot5.py allow <openid>`，你跑 `set_bot_env.ps1 -AllowUser <openid>`。之后 skill 仓库的 `sync_hermes.sh` 要把 bot5 加进私聊那一行（现在没改）。
+
+     ```bash
+     ssh -t win 'powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\hermes\switch-gpt\set_bot_env.ps1'
+     ```
+
+  4. **重启**（单独问你）后跑 `health.py`；每个备用用 Hermes 自带的 `hermes -p <机器人> fallback check --live` 各发一次最小请求，主力由你私聊一句确认；bot4 的切换提示再看一次聊天窗口。
+  5. **离线提醒**（你同意后装，装在这台 Mac）：`python3 -I hermes/watch_offline.py --install`，每 10 分钟只读看一次，连续 2 次不对弹一次通知，恢复再弹一次；`--test` 弹一条试试，`--uninstall` 撤掉。bot5 上线后把脚本里 `BOTS` 加上 bot5 再装一次。
+  - **退回**：`set_fallback.py rollback --stamp <名字>`（退回后又用 `LAOGOU_KIRO_API_KEY`，那个 key 作废了就不能用），然后重启、跑 `health.py`；bot5 用 `make_bot5.py remove --stamp <名字>`，改名成 `profiles\.removed-bot5-<名字>`，gateway 不认；`.env` 用同目录的 `.env.bak-key-<时间>` 拷回。
+  - **测过的**（都在临时目录、假 key、本机假服务器，没联中转站）：
+    - `test_fallback.py`：每个机器人从第一跳到最后一跳逐个弄坏，走的顺序和用的 key 都对；500、401、402、429、断流、直接断开都接得上；图和 xhigh 每一跳都带着；`suppress_warning_notifications` 打开后切换提示和「自动重试」提示都过不了 gateway 那道判断，关着时过得了。
+    - `api_max_retries` 实测（主力坏掉、备用答上来）：500 时主力收到 2、3、4 次请求（设 1、2、3），用 0.1、3.1、7.5 秒；断流时 3、6、9 次，3.1、8.3、16.1 秒。设 2 比现在的 3 快约一倍。
+    - 三跳全坏时 Hermes 会自己等 15、30、60、60、60 秒再试最多 5 轮（`agent.auto_recovery_cycles` 默认 5，没改），最后给聊天发一句英文的报错，bot4 接群前要在插件里接住。
+    - `test_set_fallback.py`、`switch-gpt/test_set_key.ps1`：改配置、回滚、建 bot5、录 key、离线判断。`set_fallback.py plan` 在真配置上只读跑过，认得出（真配置混着 CRLF 和 LF）。
 - **插件的作用**：每条转发进来的聊天记录各开一个会话，几条转发可以同时答。你直接打的纯文字，接到最近那条转发的会话里。引用机器人某条答复再打字的，按被引用的文字找到它属于哪个会话。
 - **插件放在哪**：插件、`deploy.py`、`restart.ps1`、`health.py`、`check_compat.py` 在台式机的 `%LOCALAPPDATA%\hermes\plugins\qq-forward-threads\` 下各有一份。
 - **`hermes update` 之后**：先跑一遍 `check_compat.py`，退出码是 1 就先别重启，或者先停用插件，修好再说。
@@ -388,9 +411,10 @@ python3 -I pipeline/merge_mineru.py
       - test-37 部分分式还是先写了通分后的整式，第 138 条只改到一半。
       - test-01（训练集）画的是 y(t) = 4/5 一条直线，没多少信息量。
     - 满意就告诉 agent 往下走（主会话再跟你确认先后，开会话 4）；不满意的题直接说。
-23. **换 key、填 bot5**（决策第 158–160 条，会话 11 线二会停下来等你）：
-    - 在中转站把贴过聊天的三个 key 作废，重开三个：Opus、GPT 1 号、GPT 兜底，各设额度上限，兜底的另设额度提醒。
-    - 在 QQ 开放平台重置 bot5 的 AppSecret。
-    - 新的 key 和 AppSecret 不要贴进聊天，等会话 11 把脚本准备好，你在隐藏输入里粘贴。
-    - 会话 11 改配置、重启 gateway 前会问你。
+23. **换 key、填 bot5、同意改配置**（决策第 158–160 条；脚本已备好，线上没动，步骤在「Hermes 现状和回滚」的「备用 key、bot5、离线提醒」）：
+    - 三个新 key 存好以后，自己运行 `python3 hermes/switch-gpt/push_keys.py`（加 `--check` 只看文件对不对，不发送）。
+    - 在 QQ 开放平台重置 bot5 的 AppSecret，到建 bot5 那一步在隐藏输入里贴；bot5 的 AppID 那时一起填。
+    - 分别同意：改 4 个机器人的配置、建 bot5、重启 gateway、在 Mac 上装离线提醒。
+    - 各 key 设额度上限，兜底的另设额度提醒。
+    - bot5 上线后要不要把它加进 `sync_hermes.sh`（以后推 SOUL 带上它）。
 24. **选三版卡片**（决策第 156 条，会话 11 线一做好后）：12 道，每道三版并排，选哪张更容易看懂。
