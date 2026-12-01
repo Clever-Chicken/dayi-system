@@ -113,6 +113,18 @@
       ],
       "port": 8779,
       "url": "http://127.0.0.1:8779"
+    },
+    {
+      "name": "huifang-compare3",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-I",
+        "群聊/回放/会话11/compare3.py",
+        "serve",
+        "8780"
+      ],
+      "port": 8780,
+      "url": "http://127.0.0.1:8780"
     }
   ]
 }

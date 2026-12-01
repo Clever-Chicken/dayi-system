@@ -27,6 +27,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import card  # noqa: E402
+import figdata  # noqa: E402
+import figlayout  # noqa: E402
 import figure_fix  # noqa: E402
 import reply_format  # noqa: E402
 import unicode_fix  # noqa: E402
@@ -100,6 +102,25 @@ def autofix(fig, k: int, res: dict, outdir: Path) -> dict:
     return res2
 
 
+MAX_DATA_FIGS = 6     # 一张卡片里代码画的图最多几张，多的跳过
+
+
+def data_figure(fig) -> dict:
+    """图数据（JSON）：查字段、取点、备好要标的字；排版在 card.screenshot 量完字的大小以后做。解析不了就跳过这张图。"""
+    t0 = time.monotonic()
+    res: dict = {"template": fig.template, "kind": "data", "ok": False, "raw_name": fig.raw_name}
+    try:
+        parsed = figdata.parse(fig.body, fig.template)
+        res.update(ok=True, preps=figlayout.prepare(parsed), data_notes=parsed.notes,
+                   panels=[p.type for p in parsed.panels])
+    except figdata.FigError as exc:
+        res.update(stage="data", reason=str(exc)[:200])
+    except Exception as exc:   # noqa: BLE001  数据再怪也只丢这一张图
+        res.update(stage="data", reason=f"读图数据出错：{type(exc).__name__}")
+    res["seconds"] = round(time.monotonic() - t0, 2)
+    return res
+
+
 def render_reply(reply: str, outdir: Path, checks: bool = True) -> dict:
     t0 = time.monotonic()
     outdir.mkdir(parents=True, exist_ok=True)
@@ -117,6 +138,12 @@ def render_reply(reply: str, outdir: Path, checks: bool = True) -> dict:
     (outdir / "text.txt").write_text(text, encoding="utf-8")
     fig_results = []
     for k, fig in enumerate(parsed.figures(), 1):
+        if figdata.is_data(fig.body):
+            n_data = sum(f.get("kind") == "data" for f in fig_results)
+            fig_results.append(data_figure(fig) if n_data < MAX_DATA_FIGS else {
+                "template": fig.template, "kind": "data", "ok": False, "raw_name": fig.raw_name, "stage": "data",
+                "reason": f"一张卡片最多 {MAX_DATA_FIGS} 张代码画的图", "seconds": 0.0})
+            continue
         res = compile_figure(fig.body, fig.template, outdir / "figs", f"fig{k}", keep=outdir / "build")
         res["raw_name"] = fig.raw_name
         if res.get("ok") and checks:
@@ -127,10 +154,14 @@ def render_reply(reply: str, outdir: Path, checks: bool = True) -> dict:
     report["figures"] = fig_results
     if parsed.has_card and (parsed.steps or parsed.lead_figures):
         try:
-            page = card.build_html(parsed, fig_results, notes)
-            report["card"] = card.screenshot(page, outdir / "card.png")
+            rebuild = lambda: card.build_html(parsed, fig_results, notes)   # noqa: E731
+            report["card"] = card.screenshot(rebuild(), outdir / "card.png", fig_results, rebuild)
         except Exception as exc:   # noqa: BLE001
             report["card"] = {"ok": False, "reason": f"{type(exc).__name__}: {exc}"[:300], "trace": traceback.format_exc()[-800:]}
+    for f in fig_results:   # 排版用的中间对象不进报告
+        for pr in f.pop("preps", None) or []:
+            f.setdefault("px", []).append([figlayout.W, round(pr.height)])
+        f.pop("arranged", None)
     report["notes"] = notes = list(dict.fromkeys(notes))
     bad_notes = [n for n in notes if n in card.FORMAT_NOTES]
     if bad_notes:   # $ 公式、** 粗体、没配对的定界符：照样出卡片，但算没按约定写

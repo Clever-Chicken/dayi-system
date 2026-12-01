@@ -192,6 +192,9 @@ class Chat:
                "is_error": finish == "error" or not acc, "api_error": None, "stop_reason": finish,
                "usage_missing": usage is None, "events": {}, "rate_limit": []}
         rec["cost_usd"] = price_cost(self.price, rec) if usage else None
+        if acc and finish is None:   # 连接关了却没有 finish_reason：流在半截断了，回复不完整，按报错算（replay.py 会重跑一次）
+            errf.write("流断了：没有 finish_reason\n")
+            rec.update(is_error=True, error="流断了：没有 finish_reason，回复不完整", text="", partial_text=acc)
         if not acc:
             rec["error"] = f"没有回复文字（finish_reason={finish}）"
         return rec

@@ -18,6 +18,7 @@
 6. 会话 7 加的：配色和标题行的 DOM（小标题红色；标题行只有「补充讲解」，没有「结论怎么来的」、水印和「通信考研波哥」）；两种小标题（「(1) 」要带空格、「1. 识别词：」）；
    \\boxed 没有 KaTeX 错误、超宽时照样缩；unicode_fix 的各种写法；图的自动修（改 \\examaxis 的纯函数到处都跑，
    编译后重查要 pymupdf，没装就记「跳过」，不算不过）。
+7. 会话 11 加的：代码画的图（selftest_figdata.py）：数值字面量，四种图的正常、边界、写坏、恶意文字，随机 64 张，按浏览器里真量到的位置判叠不叠。
 退出码：全过 0，有不过的 1。
 """
 from __future__ import annotations
@@ -38,10 +39,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 RENDER = HERE.parent
 sys.path.insert(0, str(RENDER))
+sys.path.insert(0, str(HERE))
 import card  # noqa: E402
 import figure_fix  # noqa: E402
 import render_tikz  # noqa: E402
 import reply_format  # noqa: E402
+import selftest_figdata  # noqa: E402
 import texfilter  # noqa: E402
 import unicode_fix  # noqa: E402
 
@@ -171,6 +174,7 @@ CARD_ATTACKS = [
     ("\\includegraphics", "\\(\\includegraphics[height=1em]{https://evil.example.com/a.png}\\)"),
     ("宏展开炸弹", "\\(\\def\\a{\\a\\a}\\a\\)"),
     ("data-tex 引号逃逸", "\\(x\" onmouseover=\"alert(1)\\)"),
+    ("\\char 写孤立代理项", "看 \\(\\char\"D800\\) 和 \\(\\@char{55296}\\) 完"),
     ("公式后标点接 HTML", "\\(x\\)）\"><img src=x onerror=alert(1)>。\\[y\\]，<script>alert(1)</script>"),
 ]
 
@@ -247,6 +251,10 @@ def run_layout() -> list[dict]:
     body = dom[dom.find("<body"):]
     tails = re.findall(r'<span class="base">(?:(?!<span class="base">).)*?<span class="tail">([^<]*)</span></span>', body, re.S)
     rows.append({"name": "标点接进公式", "ok": tails == ["，", "。", "。"] and 'data-tail="' not in body, "tails": tails})
+    dom = _dom(["推导\\[a=1\\]所以\\n\\[\\boxed{b=2}", "行内 \\(x^2"])
+    body = dom[dom.find("<body"):].split("<script nonce=")[0]
+    rows.append({"name": "最后一个公式漏了 \\] 或 \\)：补上照排", "ok": body.count("stretchy fbox") == 1 and "\\[" not in body and "\\(" not in body
+                 and 'data-errors="[]"' in body})
     inner = lambda d: re.search(r'<span class="tex inline">.*?(?= 结束)', d, re.S)   # noqa: E731
     d1, d2, d3 = (_dom([f"行内 \\({t}{{1}}{{2}}\\) 结束"]) for t in ("\\dfrac", "\\tfrac", "\\frac"))
     same = bool(inner(d1) and inner(d2)) and inner(d1).group(0) == inner(d2).group(0) == inner(d3).group(0)
@@ -294,6 +302,9 @@ def run_style() -> list[dict]:
                  and ".katex .fbox{border-width:1px!important;border-color:#000!important}" in st
                  and len(fit) == 1 and fit[0]["tex"].startswith("\\boxed{y(t)") and fit[0]["scale"] < 1 and fit[0]["over_px"] <= 1,
                  "errors": errs, "fit": fit})
+    dom = _dom(["标重点\\[a=\\red{1-\\frac{\\sqrt2}{2}}\\xrightarrow{\\text{折回}}\\underbrace{b}_{\\text{不变}}\\]", "行内 \\(\\red{x}\\)"])
+    body = dom[dom.find("<body"):]
+    rows.append({"name": "\\red、\\xrightarrow、\\underbrace 没有 KaTeX 错误，\\red 排成红字", "ok": 'data-errors="[]"' in body and body.count("color:red") + body.count("color: red") >= 2})
     return rows
 
 
@@ -535,6 +546,7 @@ def main() -> int:
         result["style"] = [] if a.skip_card else run_style()
         result["unicode"] = run_unicode()
         result["figfix"] = run_figfix(work / "figfix")
+        result["figdata"] = [] if a.skip_card else selftest_figdata.run_figdata()
     finally:
         if os.name != "nt":
             (Path.home() / ".bogefake").unlink(missing_ok=True)
@@ -575,6 +587,7 @@ def main() -> int:
     bad += [f"样式：{r['name']} {r}" for r in result["style"] if not r["ok"]]
     bad += [f"Unicode 兜底：{r['name']} {r}" for r in result["unicode"] if not r["ok"]]
     bad += [f"图自动修：{r['name']} {r}" for r in result["figfix"] if not r["ok"]]
+    bad += [f"图数据：{r['name']} {r}" for r in result["figdata"] if not r["ok"]]
     result["failures"] = bad
     print(f"TeX 恶意主体 {len(result['tex'])} 条：正式路径全部挡住 = {not any(b.startswith('TeX') for b in bad)}")
     for r in result["tex"]:
@@ -590,6 +603,7 @@ def main() -> int:
     print(f"Unicode 兜底 {len(result['unicode'])} 条，不过 {sum(not r['ok'] for r in result['unicode'])} 条")
     print(f"图自动修 {len(result['figfix'])} 条，不过 {sum(not r['ok'] for r in result['figfix'])} 条，"
           f"跳过 {sum(bool(r.get('skipped')) for r in result['figfix'])} 条")
+    print(f"图数据 {len(result['figdata'])} 条，不过 {sum(not r['ok'] for r in result['figdata'])} 条")
     print("\n".join(["不过：", *bad]) if bad else "全过")
     if a.json:
         a.json.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
