@@ -11,7 +11,7 @@ the end of the file, and for bot4 display.suppress_warning_notifications. The pa
 these keys, otherwise nothing is written for any bot. All bots are checked first, then all are written.
 Never reads or writes .env; apply refuses a bot whose key variables have not been set (the .qa-keys mark that set_key.ps1 leaves, names only).
 rollback refuses a config.yaml that changed after apply (someone else edited it, or make_bot5.py allow) unless --force; with --profiles only
-the named bots are looked at. It also goes back to the old key variable LAOGOU_KIRO_API_KEY: that only works while that key is still valid.
+the named bots are looked at. It also goes back to the old key variable LAOGOU_KIRO_API_KEY (push_keys.py puts the gpt1 key there).
 Backups: %LOCALAPPDATA%\\hermes\\backups\\fallback-<stamp>\\<bot>\\config.yaml and written.json (sha256 of what apply wrote)."""
 import argparse, copy, difflib, hashlib, json, os, re, shutil, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -115,7 +115,7 @@ def keys_missing(home, bot):
         lines = [l.strip() for l in open(os.path.join(d, ".qa-keys"), encoding="utf-8-sig")]
         st = os.stat(os.path.join(d, ".env"))
         if lines and lines[0] == f"env {st.st_size} {int(st.st_mtime)}":
-            have = set(lines[1:])
+            have = set(lines[1:]) - {l for l in lines if l.startswith("stamp ")}
     except OSError:
         pass
     bot = "bot5" if os.path.isabs(bot) else bot

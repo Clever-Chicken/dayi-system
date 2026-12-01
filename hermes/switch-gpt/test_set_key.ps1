@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\env_lib.ps1"
 $script:bad = 0
-function Check($name, $ok) { if ($ok) { "OK   $name" } else { "FAIL $name"; $script:bad++ } }
+function Check($name, $ok) { if ($ok) { "OK   $name" } else { "FAIL $name   last output: $(($script:o -replace "\s*[\r\n]+", " | "))"; $script:bad++ } }
 function Throws([scriptblock]$b, [string]$like) { try { & $b | Out-Null; return $false } catch { return ($_.Exception.Message -like $like) } }
 $h = Join-Path $env:TEMP ("sktest-" + [guid]::NewGuid().ToString('N'))
 try {
@@ -34,20 +34,64 @@ try {
   # the script itself over stdin, bot5 without .env yet
   $ps = { param($extra, $text) $text | powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\set_key.ps1" -HermesHome $h @extra 2>&1 | Out-String }
   $o = & $ps @('-Profiles', 'default,bot2,bot3,bot4,bot5', '-Stamp', 's1', '-FromStdin') "opus=fake-op-1`ngpt1=fake-g1-1`ngpt2=fake-g2-1`nend"
-  Check 'script over stdin: four changed, bot5 skipped, no value printed' ($o -match 'default: changed' -and $o -match 'bot4: changed' -and $o -match 'bot5: no .env yet' -and $o -notmatch 'fake-' -and $o.Trim().EndsWith('DONE'))
+  Check 'script over stdin: four changed, bot5 skipped, no value printed' ($o -match 'default: changed' -and $o -match 'bot4: changed' -and $o -match 'bot5: no .env, skipped' -and $o -notmatch 'fake-' -and $o.Trim().EndsWith('DONE'))
   $t = [IO.File]::ReadAllText("$h\profiles\bot2\.env")
   Check 'three variables appended, the rest byte for byte' ($t -ceq ($crlf + "LAOGOU_OPUS_API_KEY=fake-op-1`r`nLAOGOU_GPT1_API_KEY=fake-g1-1`r`nLAOGOU_GPTBK_API_KEY=fake-g2-1`r`n"))
   Check 'BOM kept' ([IO.File]::ReadAllBytes("$h\profiles\bot3\.env")[0] -eq 0xEF)
   Check 'backup is the old file, no temp file left' ([IO.File]::ReadAllText("$h\profiles\bot2\.env.bak-s1") -ceq $crlf -and -not (Get-ChildItem "$h\profiles\bot2" -Force -Filter '*.tmp-*'))
-  $m = Get-Content "$h\profiles\bot2\.qa-keys"; $fi = Get-Item "$h\profiles\bot2\.env" -Force
-  Check 'mark file: size, time, names, no values' ($m[0] -eq "env $($fi.Length) $(([DateTimeOffset]$fi.LastWriteTimeUtc).ToUnixTimeSeconds())" -and ($m[1..3] -join ',') -eq 'LAOGOU_OPUS_API_KEY,LAOGOU_GPT1_API_KEY,LAOGOU_GPTBK_API_KEY' -and $m.Count -eq 4)
-  $lock = [IO.File]::Open("$h\profiles\bot4\.env", 'Open', 'Read', 'None'); $was = $null
+  $m = @(Get-Content "$h\profiles\bot2\.qa-keys"); $fi = Get-Item "$h\profiles\bot2\.env" -Force
+  Check 'mark file: size, time, names, no values' ($m[0] -eq "env $($fi.Length) $(([DateTimeOffset]$fi.LastWriteTimeUtc).ToUnixTimeSeconds())" -and $m[1] -ceq 'stamp s1' -and ($m[2..5] -join ',') -eq 'LAOGOU_GPT1_API_KEY,LAOGOU_GPTBK_API_KEY,LAOGOU_KIRO_API_KEY,LAOGOU_OPUS_API_KEY' -and $m.Count -eq 6)
+  $lock = [IO.File]::Open("$h\profiles\bot4\.env", 'Open', 'Read', 'None')
   try { $o = & $ps @('-Profiles', 'bot4', '-Vars', 'opus', '-Stamp', 'lk', '-FromStdin') "opus=fake-op-7`nend" } finally { $lock.Close() }
-  Check 'a locked .env: nothing lost, no copy of the keys left' ($o -notmatch 'changed\r' -and (Test-Path "$h\profiles\bot4\.env") -and -not (Get-ChildItem "$h\profiles\bot4" -Force -Filter '*.tmp-*') -and (Get-Content "$h\profiles\bot4\.env" -Raw) -notmatch 'fake-op-7')
-  $o = & $ps @('-Profiles', 'bot2', '-Stamp', 's2', '-FromStdin') "opus=fake-op-1`ngpt1=fake-g1-1`ngpt2=fake-g2-1`nend"
+  Check 'a locked .env: nothing lost, no copy of the keys left' ($o -match 'bot4: cannot read .env \(IOException\), nothing changed' -and (Test-Path "$h\profiles\bot4\.env") -and -not (Get-ChildItem "$h\profiles\bot4" -Force -Filter '*.tmp-*') -and (Get-Content "$h\profiles\bot4\.env" -Raw) -notmatch 'fake-op-7')
+  $o = & $ps @('-Profiles', 'default,bot2,bot3,bot4,bot5', '-Stamp', 's6', '-OldVarBots', 'default,bot2,bot3,bot4', '-FromStdin') "opus=fake-op-1`ngpt1=fake-g1-1`ngpt2=fake-g2-1`nend"
+  $two = @("$h\.env", "$h\profiles\bot2\.env", "$h\profiles\bot3\.env", "$h\profiles\bot4\.env") | ForEach-Object { ([IO.File]::ReadAllText($_) -split "`r`n" | Where-Object { $_ -like 'LAOGOU_*' }) -join '|' } | Select-Object -Unique
+  Check 'old variable gets gpt1 in the four bots, nothing doubled' ($o -match 'LAOGOU_KIRO_API_KEY gets the gpt1 key in: default, bot2, bot3, bot4' -and $two -ceq 'LAOGOU_KIRO_API_KEY=fake-g1-1|LAOGOU_OPUS_API_KEY=fake-op-1|LAOGOU_GPT1_API_KEY=fake-g1-1|LAOGOU_GPTBK_API_KEY=fake-g2-1')
+  $pre = [IO.File]::ReadAllText("$h\profiles\bot2\.env.bak-s6"); $now = [IO.File]::ReadAllText("$h\profiles\bot2\.env")
+  $all = 'default,bot2,bot3,bot4,bot5'
+  $o = & $ps @('-Profiles', $all, '-Stamp', 's2', '-Restore') ''
+  Check 'restore of another run: that run wrote nothing here' ($o -match 'bot2: no backup' -and $o -cnotmatch 'DONE')
+  W "$h\profiles\bot2\config.yaml" "model:`n  # key_env: LAOGOU_OPUS_API_KEY`n  key_env: LAOGOU_KIRO_API_KEY`n"
+  W "$h\profiles\bot3\config.yaml" "model:`n  key_env: LAOGOU_GPT1_API_KEY`n"
+  [IO.File]::AppendAllText("$h\profiles\bot4\.env", "EDITED=1`r`n")
+  $o = & $ps @('-Profiles', $all, '-Stamp', 's6', '-Restore') ''
+  Check 'restore: back where it is safe; refused when the config uses the new variables or the .env was changed' ($o -match 'default: restored' -and $o -match 'bot2: restored' -and $o -match 'bot3: REFUSED, its config' -and $o -match 'bot4: REFUSED, its .env was changed' -and $o -match 'bot5: no backup' -and $o -cnotmatch 'DONE')
+  $und = @(Get-ChildItem "$h\profiles\bot2" -Force -Filter '.env.bak-s6-undone-*')
+  Check 'restore: the old bytes, the .env of now kept, mark gone, no temp file' ([IO.File]::ReadAllText("$h\profiles\bot2\.env") -ceq $pre -and $und.Count -eq 1 -and [IO.File]::ReadAllText($und[0].FullName) -ceq $now -and -not (Test-Path "$h\profiles\bot2\.qa-keys") -and -not (Get-ChildItem "$h\profiles\bot2" -Force -Filter '*.tmp-*'))
+  $o = & $ps @('-Profiles', $all, '-Stamp', 's6', '-Restore', '-Force') ''
+  Check 'restore again with -Force: done ones say already, the rest is restored' ($o -match 'default: already restored' -and $o -match 'bot3: restored' -and $o -match 'bot4: restored' -and $o.Trim().EndsWith('DONE'))
+  Remove-Item "$h\profiles\bot4\.env"
+  $o = & $ps @('-Profiles', 'bot4', '-Stamp', 's6', '-Restore') ''
+  Check 'restore when the .env is missing' ($o -match 'bot4: restored' -and (Test-Path "$h\profiles\bot4\.env"))
+  $lock = [IO.File]::Open("$h\profiles\bot4\.env", 'Open', 'Read', 'Read')
+  $o = & $ps @('-Profiles', 'bot4', '-Stamp', 's1', '-Restore', '-Force') ''; $lock.Close()
+  Check 'restore of a locked .env: failed, file still there' ($o -match 'bot4: FAILED' -and (Test-Path "$h\profiles\bot4\.env") -and $o -cnotmatch 'DONE')
+  Remove-Item "$h\profiles\bot3\config.yaml"
+  $o = & $ps @('-Profiles', 'default,bot2', '-Stamp', 'nosuch', '-Restore') ''
+  Check 'restore of an unknown stamp changes nothing' ($o -match 'no backup' -and $o -match 'nothing to do' -and $o -cnotmatch 'DONE' -and [IO.File]::ReadAllText("$h\profiles\bot2\.env") -ceq $pre)
+  $o = & $ps @('-Profiles', 'default,bot2', '-Stamp', 'sx', '-OldVarBots', 'bot3', '-FromStdin') "opus=fake-op-1`ngpt1=fake-g1-1`ngpt2=fake-g2-1`nend"
+  Check '-OldVarBots outside -Profiles refused' ($o -match 'not in -Profiles, nothing changed')
+  $o = & $ps @('-Profiles', 'default', '-Vars', 'opus', '-Stamp', 'sx', '-OldVarBots', 'default', '-FromStdin') "opus=fake-op-1`nend"
+  Check 'the old variable never gets another key than gpt1' ($o -match 'needs gpt1' -and [IO.File]::ReadAllText("$h\.env") -notmatch 'KIRO_API_KEY=fake-op')
+  $o = & $ps @('-Profiles', 'default', '-Vars', 'kiro', '-Stamp', 'sx', '-FromStdin') "kiro=fake-kk-1`nend"
+  Check 'kiro over stdin refused' ($o -match 'only with hidden prompts')
+  W "$h\profiles\bot2\.env.tmp-qa" 'leftover'
+  $o = & $ps @('-Profiles', 'default,bot2,bot9', '-Stamp', 's9', '-FromStdin') "opus=fake-op-5`ngpt1=fake-g1-1`ngpt2=fake-g2-1`nend"
+  Check 'a live bot without .env: the rest is written, but not DONE; leftovers of a cut-off run are cleared' ($o -match 'bot9: FAILED, it has no .env' -and $o -match 'bot2: changed' -and $o -cnotmatch 'DONE' -and -not (Get-ChildItem "$h\profiles\bot2" -Force -Filter '*.tmp-*'))
+  W "$h\profiles\bot3\.env" "LAOGOU_KIRO_API_KEY=old"                                    # no newline at the end
+  $lock = [IO.File]::Open("$h\profiles\bot4\.env", 'Open', 'Read', 'Read')                # readable but cannot be replaced: fails half way
+  try { $o = & $ps @('-Profiles', 'bot3,bot4,default', '-Stamp', 's7', '-OldVarBots', 'default,bot3,bot4', '-FromStdin') "opus=fake-op-3`ngpt1=fake-g1-3`ngpt2=fake-g2-3`nend" } finally { $lock.Close() }
+  Check 'half way: says who is changed and who failed, the failed one keeps its file' ($o -match 'default: changed' -and $o -match 'bot3: changed' -and $o -match 'bot4: FAILED' -and $o -match 'NOT COMPLETE' -and $o -cnotmatch 'DONE' -and $o -notmatch 'fake-' -and (Get-Content "$h\profiles\bot4\.env" -Raw) -notmatch 'fake-g1-3' -and -not (Get-ChildItem "$h\profiles\bot4" -Force -Filter '*.tmp-*'))
+  Check 'no newline at the end of the file' ([IO.File]::ReadAllText("$h\profiles\bot3\.env") -match "^LAOGOU_KIRO_API_KEY=fake-g1-3\r?\nLAOGOU_OPUS_API_KEY=fake-op-3\r?\n")
+  $o = & $ps @('-Profiles', 'default,bot3,bot4', '-Stamp', 's8', '-OldVarBots', 'default,bot3,bot4', '-FromStdin') "opus=fake-op-3`ngpt1=fake-g1-3`ngpt2=fake-g2-3`nend"
+  Check 'run again finishes the rest, the others keep the stamp of their run' ($o -match 'default: already' -and $o -match 'bot3: already' -and $o -match 'bot4: changed' -and $o.Trim().EndsWith('DONE') -and @(Get-Content "$h\.qa-keys")[1] -eq 'stamp s7' -and @(Get-Content "$h\profiles\bot4\.qa-keys")[1] -eq 'stamp s8')
+  W "$h\profiles\bot3\.env" "LAOGOU_KIRO_API_KEY=old`r`n"                                  # put back by hand: the old mark must not come back to life
+  $o = & $ps @('-Profiles', 'bot3', '-Vars', 'opus', '-Stamp', 's10', '-FromStdin') "opus=fake-op-3`nend"
+  Check 'the mark lists what is in the .env, not what once was' ((@(Get-Content "$h\profiles\bot3\.qa-keys")[2..9] -join ',') -eq 'LAOGOU_KIRO_API_KEY,LAOGOU_OPUS_API_KEY')
+  $o = & $ps @('-Profiles', 'bot2', '-Stamp', 's2', '-FromStdin') "opus=fake-op-5`ngpt1=fake-g1-1`ngpt2=fake-g2-1`nend"
   Check 'again: already these values, no backup' ($o -match 'bot2: already' -and -not (Test-Path "$h\profiles\bot2\.env.bak-s2"))
   $o = & $ps @('-Profiles', 'bot2', '-Stamp', 's1', '-FromStdin') "opus=fake-op-2`ngpt1=fake-g1-1`ngpt2=fake-g2-1`nend"
-  Check 'same stamp refused' ($o -match 'pick another -Stamp' -and $o -notmatch 'DONE')
+  Check 'same stamp refused' ($o -match 'pick another -Stamp' -and $o -cnotmatch 'DONE')
   $o = & $ps @('-Profiles', 'bot2', '-Stamp', 's3') "opus=fake-op-1"
   Check 'piped without -FromStdin refused' ($o -match 'nothing changed')
   $o = & $ps @('-Profiles', 'bot2', '-Vars', 'foo', '-Stamp', 's3', '-FromStdin') "x"
