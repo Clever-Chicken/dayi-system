@@ -206,7 +206,7 @@ python3 -I pipeline/merge_mineru.py
   - 改后 `health.py` PASS（没重启，旧 pid 填的 0），`fallback check --live` 6 个备用都通（每个一次最小请求）。
   - **报错**：default、bot2 在原来的会话里（历史是 GPT 答的，里面带 GPT 的 `reasoning_content`）用 Opus 答，第一次是空回复（out=0），重试后中转站回 HTTP 200 加一段英文「The selected model cannot continue this conversation…」，Hermes 当成正常答案发给了用户，**没有切到备用**。SOUL 没变，11-25 用 Opus 答题是正常的。原因没查清：是 GPT 的 `reasoning_content`、图片，还是新 Opus key 的线路，要发真的 Opus 请求才分得开。bot3、bot4 的备用里也有 Opus，GPT 1 号坏了切过去可能同样报错；离线模拟没测到，因为是假服务器。
   - 读代码：模型、key、备用链每条消息重读；`api_max_retries` 建 agent 时才读，bot3、bot4 正在用的会话可能要等新会话或重启。
-- **备用 key、bot5、离线提醒（会话 11 线二，2026-12-01）**：第 1、2 步做完了（见上一条）；第 3 步的 bot5 12-01 23:47 已发布、已连上，允许名单只有你，12-02 00:00 你私聊它，gpt-6.2-sol 答了；补丁 12-02 装好、已重启；离线提醒要你同意才装。顺序照决策第 158 条，写在 `hermes/fallback_plan.py`。步骤：
+- **备用 key、bot5、离线提醒（会话 11 线二，2026-12-01）**：第 1、2 步做完了（见上一条）；第 3 步的 bot5 12-01 23:47 已发布、已连上，允许名单只有你，12-02 00:00 你私聊它，gpt-6.2-sol 答了；补丁 12-02 装好、已重启；离线提醒 12-02 你定不装。顺序照决策第 158 条，写在 `hermes/fallback_plan.py`。步骤：
   1. **录 key**（你自己运行，key 存在 `~/.config/laogou/` 的 `opus`、`gpt1`、`gpt2`，权限 600；`gpt2` 是 GPT 兜底）。先用每个 key 各试调一次中转站（很短的一句，防文件存反），再列出要改什么，输入 y 才写，终端里只显示长度：
 
      ```bash
@@ -225,7 +225,7 @@ python3 -I pipeline/merge_mineru.py
      ```
 
   4. **重启**（单独问你）后跑 `health.py`；每个备用用 Hermes 自带的 `hermes -p <机器人> fallback check --live` 各发一次最小请求，主力由你私聊一句确认；bot4 的切换提示再看一次聊天窗口。
-  5. **离线提醒**（你同意后装，装在这台 Mac）：`python3 -I hermes/watch_offline.py --install`，每 10 分钟只读看一次，连续 2 次不对弹一次通知，恢复再弹一次；`--test` 弹一条试试，`--uninstall` 撤掉。脚本里 `BOTS` 已加上 bot5（12-02）。撤掉 bot5（`make_bot5.py remove`）时要把它从 `BOTS` 去掉、再 `--install` 一次，不然它一直算没连上，提醒一次以后别的机器人再掉线也不会弹。
+  5. **离线提醒**（12-02 你定不装，以后考虑把机器人部署到服务器上，脚本留着，从没装过）：`python3 -I hermes/watch_offline.py --install`，每 10 分钟只读看一次，连续 2 次不对弹一次通知，恢复再弹一次；`--test` 弹一条试试，`--uninstall` 撤掉。脚本里 `BOTS` 已加上 bot5（12-02）。撤掉 bot5（`make_bot5.py remove`）时要把它从 `BOTS` 去掉、再 `--install` 一次，不然它一直算没连上，提醒一次以后别的机器人再掉线也不会弹。
   - **退回**：`set_fallback.py rollback --stamp <名字>`（退回后又用 `LAOGOU_KIRO_API_KEY`，第 1 步录过以后它是 GPT 1 号，能用），然后重启、跑 `health.py`；bot5 用 `make_bot5.py remove --stamp <名字>`，改名成 `profiles\.removed-bot5-<名字>`，gateway 不认；`.env` 用第 1 步的 `--restore`。
   - **测过的**（都在临时目录、假 key、本机假服务器，没联中转站）：
     - **中转站把拒绝写成正常文字**（12-01 的报错）：补丁在 `hermes/qq-forward-threads/relay_refusal.py`（插件 1.1 版），12-02 00:10 装到五个机器人（插件 1.1 版），00:11 重启生效（约 11 秒断线）。
@@ -431,9 +431,9 @@ python3 -I pipeline/merge_mineru.py
       - test-37 部分分式还是先写了通分后的整式，第 138 条只改到一半。
       - test-01（训练集）画的是 y(t) = 4/5 一条直线，没多少信息量。
     - 满意就告诉 agent 往下走（主会话再跟你确认先后，开会话 4）；不满意的题直接说。
-23. **填 bot5、同意重启和离线提醒**（决策第 158–160 条；录 key 和改 4 个配置 12-01 已做，剩下的步骤在「Hermes 现状和回滚」的「备用 key、bot5、离线提醒」）：
+23. **线二剩下的**（决策第 158–160 条；录 key、改配置、bot5、补丁都做完了，经过在「Hermes 现状和回滚」的「备用 key、bot5、离线提醒」）：
     - **Opus 在 Hermes 里为什么报错还没查清**：12-01 你判断是上游不稳，测试请求没发，default、bot2 先留在 gpt-6.2-sol。等 Claude 稳了再定 default、bot2 换不换回 Opus、bot3、bot4 的备用要不要保留 Opus；换之前先用全新的会话试一次。
-    - 同意在 Mac 上装离线提醒（补丁 12-02 已装、已重启）。
+    - ~~在 Mac 上装离线提醒~~：12-02 你定不装。
     - bot3、bot4 有空各私聊一句：12-02 00:11 重启后只试了 default、bot2、bot5（00:22，都是 gpt-6.2-sol 答的，没有报错）。
     - 各 key 设额度上限，兜底的另设额度提醒。
     - bot5 上线后要不要把它加进 `sync_hermes.sh`（以后推 SOUL 带上它）。
