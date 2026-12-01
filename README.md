@@ -200,10 +200,11 @@ python3 -I pipeline/merge_mineru.py
       ```
 
     - **退 key**：把 `.env.bak-gpt-20261129-1240` 拷回 `.env`。旧 key 要是已经在中转站作废了，退回去也用不了，这时只退模型、key 留新的。
-- **2026-12-01 19:37 起按决策第 158 条用三个新 key（你同意后改）**：default、bot2 是 Opus（备用 GPT 兜底），bot3、bot4 是 GPT 1 号（备用 Opus、GPT 兜底）。gateway 没重启（pid 23908）。
+- **2026-12-01 改配置，default、bot2 又退回 gpt-6.2-sol**：bot3、bot4 按决策第 158 条用 GPT 1 号（备用 Opus、GPT 兜底），19:37 起；default、bot2 19:37 换成 Opus，19:39 起答题报错，19:43 退回改前的 config（用 `LAOGOU_KIRO_API_KEY`，值是 GPT 1 号），没有备用。gateway 没重启（pid 23908）。
   - 18:01 你录的 key，stamp `key-20261201-180152`；18:10 四个机器人用新 key 各答了一次（当时还是 gpt-6.2-sol），没重启就生效。
   - 19:37 改 config，stamp `20261201`，备份在 `backups\fallback-20261201\`。改前 → 改后的 sha256 前 16 位：default `610e4ad442ed7ac9` → `14383b83e01ec565`、bot2 `88d51cfcecb3efeb` → `93c49bee5eba3a5b`、bot3 `03bb947df6cbc214` → `37961f21d1c2be05`、bot4 `d1d06ecdabd5930a` → `1ef13afa320882ff`。
-  - 改后 `health.py` PASS（没重启，旧 pid 填的 0），`fallback check --live` 6 个备用都通（每个一次最小请求）。主力换成 Opus 以后，Hermes 里真的答题还没看到。
+  - 改后 `health.py` PASS（没重启，旧 pid 填的 0），`fallback check --live` 6 个备用都通（每个一次最小请求）。
+  - **报错**：default、bot2 在原来的会话里（历史是 GPT 答的，里面带 GPT 的 `reasoning_content`）用 Opus 答，第一次是空回复（out=0），重试后中转站回 HTTP 200 加一段英文「The selected model cannot continue this conversation…」，Hermes 当成正常答案发给了用户，**没有切到备用**。SOUL 没变，11-25 用 Opus 答题是正常的。原因没查清：是 GPT 的 `reasoning_content`、图片，还是新 Opus key 的线路，要发真的 Opus 请求才分得开。bot3、bot4 的备用里也有 Opus，GPT 1 号坏了切过去可能同样报错；离线模拟没测到，因为是假服务器。
   - 读代码：模型、key、备用链每条消息重读；`api_max_retries` 建 agent 时才读，bot3、bot4 正在用的会话可能要等新会话或重启。
 - **备用 key、bot5、离线提醒（会话 11 线二，2026-12-01）**：第 1、2 步做完了（见上一条），第 3、4、5 步要你同意才往下做。顺序照决策第 158 条，写在 `hermes/fallback_plan.py`。步骤：
   1. **录 key**（你自己运行，key 存在 `~/.config/laogou/` 的 `opus`、`gpt1`、`gpt2`，权限 600；`gpt2` 是 GPT 兜底）。先用每个 key 各试调一次中转站（很短的一句，防文件存反），再列出要改什么，输入 y 才写，终端里只显示长度：
@@ -420,7 +421,7 @@ python3 -I pipeline/merge_mineru.py
       - test-01（训练集）画的是 y(t) = 4/5 一条直线，没多少信息量。
     - 满意就告诉 agent 往下走（主会话再跟你确认先后，开会话 4）；不满意的题直接说。
 23. **填 bot5、同意重启和离线提醒**（决策第 158–160 条；录 key 和改 4 个配置 12-01 已做，剩下的步骤在「Hermes 现状和回滚」的「备用 key、bot5、离线提醒」）：
-    - **先做**：私聊 default、bot2 各一句，确认是 Opus 在答。
+    - **先做**：让 agent 查清 Opus 在 Hermes 里为什么报错，再决定 default、bot2 是否换回 Opus、bot3、bot4 的备用要不要保留 Opus（现在 default、bot2 退回 gpt-6.2-sol）。
     - 在 QQ 开放平台重置 bot5 的 AppSecret，到建 bot5 那一步在隐藏输入里贴；bot5 的 AppID 那时一起填。
     - 分别同意：建 bot5、重启 gateway、在 Mac 上装离线提醒。
     - 各 key 设额度上限，兜底的另设额度提醒。
