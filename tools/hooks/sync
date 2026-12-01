@@ -1,0 +1,6 @@
+#!/bin/sh
+# 提交、合并、改写之后同步到 GitHub。失败只打印，不影响本地操作。装成 post-commit、post-merge、post-rewrite。
+root=$(git rev-parse --show-toplevel) || exit 0
+[ "$(git symbolic-ref --short -q HEAD)" = main ] || exit 0
+[ -f "$root/tools/github_sync.py" ] || exit 0
+python3 -I "$root/tools/github_sync.py" || true

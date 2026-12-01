@@ -1,0 +1,118 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "huatu-gallery",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-I",
+        "群聊/画图实测/serve.py"
+      ],
+      "port": 8771,
+      "url": "http://127.0.0.1:8771"
+    },
+    {
+      "name": "huifang-score",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-I",
+        "群聊/回放/serve.py",
+        "8772"
+      ],
+      "port": 8772,
+      "url": "http://127.0.0.1:8772"
+    },
+    {
+      "name": "huifang-gallery6",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-I",
+        "群聊/回放/serve_gallery.py",
+        "8771"
+      ],
+      "port": 8771,
+      "url": "http://127.0.0.1:8771"
+    },
+    {
+      "name": "huifang-gallery7",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-I",
+        "群聊/回放/serve_gallery.py",
+        "8773"
+      ],
+      "port": 8773,
+      "url": "http://127.0.0.1:8773"
+    },
+    {
+      "name": "huifang-gallery8",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-I",
+        "群聊/回放/serve_gallery.py",
+        "8774"
+      ],
+      "port": 8774,
+      "url": "http://127.0.0.1:8774"
+    },
+    {
+      "name": "huifang-gallery9",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-I",
+        "群聊/回放/serve_gallery.py",
+        "8775"
+      ],
+      "port": 8775,
+      "url": "http://127.0.0.1:8775"
+    },
+    {
+      "name": "huifang-score-new",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-I",
+        "群聊/回放/serve.py",
+        "8776",
+        "--single"
+      ],
+      "port": 8776,
+      "url": "http://127.0.0.1:8776"
+    },
+    {
+      "name": "huifang-gallery-s11",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-I",
+        "群聊/回放/serve_gallery.py",
+        "8777"
+      ],
+      "port": 8777,
+      "url": "http://127.0.0.1:8777"
+    },
+    {
+      "name": "huifang-score-gpt",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-I",
+        "群聊/回放/serve.py",
+        "8778",
+        "--single",
+        "--tag",
+        "gpt"
+      ],
+      "port": 8778,
+      "url": "http://127.0.0.1:8778"
+    },
+    {
+      "name": "huifang-gallery-s10",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-I",
+        "群聊/回放/serve_gallery.py",
+        "8779"
+      ],
+      "port": 8779,
+      "url": "http://127.0.0.1:8779"
+    }
+  ]
+}

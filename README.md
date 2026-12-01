@@ -2,7 +2,7 @@
 
 这个仓库管三样东西：QQ 答疑记录的清洗和复盘，Mac 端和 Hermes 的回归测试，台式机上 4 个 Hermes 机器人的插件和运维工具。答疑提示词 skill 本身不在这里，见下面「答疑提示词」。
 
-时间一律是北京时间。只在本地，不推远端。
+时间一律是北京时间。核心代码和文档随提交同步到 GitHub 私有仓库 `Clever-Chicken/dayi-system`，学生数据只在本地，见 `AGENTS.md`「同步到 GitHub」。
 
 - 决策：`docs/决策记录.md`
 - 复盘工作流以后怎么做：`docs/复盘工作流计划.md`
@@ -20,6 +20,8 @@
 ├─ hermes/      Hermes 插件 qq-forward-threads 和部署、回滚、重启、健康检查工具（原 hermes-plugin/）
 ├─ 回归测试/    提示词回归：题目、新旧提示词、运行结果、对照、机检脚本
 ├─ 复盘/        每期候选清单和分析数据包，如 2026-11-候选清单.md、2026-11/
+├─ 群聊/        群聊机器人：渲染、题集、回放、通路验证
+├─ tools/       GitHub 同步脚本 github_sync.py、提交钩子、自测
 └─ data/        数据（只有 review/ 进 git）
    ├─ raw/      只读原始快照：claude/、hermes/、mineru/
    ├─ days/     日文件，days/resources 软链接到 QQ 导出的 resources

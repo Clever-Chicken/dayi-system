@@ -1,0 +1,4 @@
+#!/bin/sh
+# 本仓库含学生数据，往 GitHub 传只走 tools/github_sync.py（它推送时会绕过这个钩子）。
+echo "本仓库不直接 git push：里面有学生数据。提交后由 tools/github_sync.py 同步。" >&2
+exit 1
