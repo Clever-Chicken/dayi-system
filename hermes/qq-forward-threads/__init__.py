@@ -13,7 +13,7 @@ derives the session key and the busy/queue decision) and, on the first QQ event,
 class's ``send`` (to remember which reply belongs to which thread). Source files are not edited.
 Any exception inside the plugin falls back to the original, unmodified behaviour.
 Separate from the routing: ``relay_refusal.py`` turns the relay's refusal notice into a fallback switch.
-Check after ``hermes update``: ``check_compat.py`` next to this file.
+Check after ``hermes update``: ``check_compat.py`` and ``test_fallback.py --refusal-only`` (in hermes/ of the repo).
 """
 from __future__ import annotations
 

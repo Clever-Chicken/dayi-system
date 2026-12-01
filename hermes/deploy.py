@@ -49,13 +49,15 @@ def rollback(a):
         if not os.path.isdir(d):             # this bot is newer than the backup: nothing to go back to, leave it alone
             out[p] = {"skipped": f"no backup in {d}"}
             continue
-        code, txt = cli(p, "plugins", "disable", NAME)
+        had = os.path.exists(os.path.join(d, NAME))      # the plugin was there (and enabled) before this deploy
+        if not had: code, txt = cli(p, "plugins", "disable", NAME)
         shutil.rmtree(os.path.join(b, "plugins", NAME), ignore_errors=True)
-        if os.path.exists(os.path.join(d, NAME)):
+        if had:
             shutil.copytree(os.path.join(d, NAME), os.path.join(b, "plugins", NAME))
+            code, txt = cli(p, "plugins", "enable", NAME)
         if os.path.exists(os.path.join(d, "SOUL.md")):
             shutil.copy2(os.path.join(d, "SOUL.md"), os.path.join(b, "SOUL.md"))
-        out[p] = {"disable_exit": code, "disable_out": txt.strip()[-200:], "soul_restored": os.path.exists(os.path.join(d, "SOUL.md"))}
+        out[p] = {"plugin": "enabled" if had else "disabled", "exit": code, "out": txt.strip()[-200:], "soul_restored": os.path.exists(os.path.join(d, "SOUL.md"))}
     print(json.dumps(out, ensure_ascii=False, indent=1))
 
 def soul_only(a):

@@ -1,5 +1,6 @@
 """Run after every `hermes update` (Hermes' own python, PYTHONPATH=hermes-agent):
   python check_compat.py
+then test_fallback.py <hermes-agent dir> --refusal-only (behaviour of relay_refusal.py; here only its shape is checked).
 Checks that what qq-forward-threads relies on still has the same shape. Exit 1 = do not restart
 with the plugin enabled until it is fixed (or disable it: plugins.enabled in each config.yaml)."""
 import inspect, os, sys
@@ -43,7 +44,10 @@ check("a normalized response has .content and .tool_calls", {"content", "tool_ca
 from hermes_cli import plugins_loader as PL
 check("plugins are loaded as packages (from . import relay_refusal)", "submodule_search_locations=[str(plugin_dir)]" in inspect.getsource(PL))
 chk = inspect.getsource(TR.check_api_response)
-check("check_api_response calls it by name and sends content_filter to handle_content_policy_refusal",
+check("check_api_response: the source calls it by name, tests for content_filter and calls handle_content_policy_refusal",
       "finish_reason = _derive_finish_reason(agent, response, messages)" in chk and 'if finish_reason == "content_filter":' in chk and "handle_content_policy_refusal(" in chk)
-check("handle_content_policy_refusal tries the fallback", "_try_activate_fallback(" in inspect.getsource(TT.handle_content_policy_refusal))
+check("handle_content_policy_refusal: the source calls _try_activate_fallback", "_try_activate_fallback(" in inspect.getsource(TT.handle_content_policy_refusal))
+from agent.usage_pricing import normalize_usage
+tot = lambda i, o: normalize_usage({"prompt_tokens": i, "completion_tokens": o, "total_tokens": i + o}, provider="custom", api_mode="chat_completions").total_tokens
+check("normalize_usage(usage, provider=, api_mode=).total_tokens counts input and output", (tot(0, 0), tot(9, 0), tot(0, 3), tot(9, 3)) == (0, 9, 3, 12))
 sys.exit(0 if ok else 1)
