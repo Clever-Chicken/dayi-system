@@ -235,7 +235,7 @@ python3 -I pipeline/merge_mineru.py
       - 它对整个 gateway 进程生效（四个机器人都管）；改它、撤它都要重启。只在回复不逐字流式发出时管用（QQ 的 `streaming.enabled` 是 false）。
       - **测过的**（台式机，假 key、假服务器）：`test_fallback.py --refusal-only`（不装补丁时复现了报错；装上后各种拒绝都由下一跳答，正常答案不动）、`test_offline.py`、`check_compat.py`；故意改坏 13 处，测试每处都报错。`deploy.py rollback` 原来退回旧插件以后不重新启用，一起修了（用假目录测过）。
       - **审查**：两轴审查和安全审查共三遍，意见都改了（匹配收成固定文字、用量改成必须报了且为 0、测试补成改坏就会失败）；第三遍之后只按意见修、重跑了全部测试，没再审。安全审查认为装到私聊机器人没有要拦的；群里要先把拒绝提示换成固定中文、在发送那一步过滤。
-      - 装的经过：12-02 00:10 先备份五份 config、SOUL、旧插件到 `backups\relay-20261202\`，再 `deploy.py deploy --stamp relay-20261202 --plugin`（自己又备份到 `backups\qa-relay-20261202\`，`plugins enable` 打印 already enabled），五份 config、SOUL 的 sha256 都没变；00:11 重启，`health.py` PASS（新 pid 12556，`relay_refusal_active` 为 true），五个机器人自己的日志里没有报错。装插件会清掉 default 插件目录里的 `health.py`、`deploy.py`、`restart.ps1`、`check_compat.py`，已拷回。
+      - 装的经过：12-02 00:10 先备份五份 config、SOUL、旧插件到 `backups\relay-20261202\`，再 `deploy.py deploy --stamp relay-20261202 --plugin`（自己又备份到 `backups\qa-relay-20261202\`，`plugins enable` 打印 already enabled），五份 config、SOUL 的 sha256 都没变；00:11 重启，`health.py` PASS（新 pid 12556，`relay_refusal_active` 为 true），五个机器人自己的日志里没有报错；00:22 你私聊 default、bot2、bot5，都由 gpt-6.2-sol 答了（7–18 秒，没有报错）。装插件会清掉 default 插件目录里的 `health.py`、`deploy.py`、`restart.ps1`、`check_compat.py`，已拷回。
       - **退回**：`deploy.py rollback --stamp relay-20261202`（退插件、SOUL，重新启用），再重启、跑 `health.py`；config 没动过，不用退，万一被改了从 `backups\relay-20261202\` 拷回。
       - 真 Opus 拒绝没法主动造，装上以后要等它真发生，才能在日志里看到 `qa-relay-refusal`。
       - 没做：Hermes 会把历史里 GPT 的 `reasoning_content` 原样发给中转站上的 Opus（12-01 用 Hermes 自己的转换函数离线量到的，字段在请求里）。它是不是被拒的原因，要发真的 Opus 请求才知道。
@@ -434,7 +434,7 @@ python3 -I pipeline/merge_mineru.py
 23. **填 bot5、同意重启和离线提醒**（决策第 158–160 条；录 key 和改 4 个配置 12-01 已做，剩下的步骤在「Hermes 现状和回滚」的「备用 key、bot5、离线提醒」）：
     - **Opus 在 Hermes 里为什么报错还没查清**：12-01 你判断是上游不稳，测试请求没发，default、bot2 先留在 gpt-6.2-sol。等 Claude 稳了再定 default、bot2 换不换回 Opus、bot3、bot4 的备用要不要保留 Opus；换之前先用全新的会话试一次。
     - 同意在 Mac 上装离线提醒（补丁 12-02 已装、已重启）。
-    - default、bot2 各私聊一句，确认退回后 GPT 能答：12-01 19:43 到 23:40 日志里四个机器人都没有模型调用（四个都连着）。
+    - bot3、bot4 有空各私聊一句：12-02 00:11 重启后只试了 default、bot2、bot5（00:22，都是 gpt-6.2-sol 答的，没有报错）。
     - 各 key 设额度上限，兜底的另设额度提醒。
     - bot5 上线后要不要把它加进 `sync_hermes.sh`（以后推 SOUL 带上它）。
 24. **选三版卡片**（决策第 156 条，已做好）：内置浏览器开 `http://127.0.0.1:8780/`（没开就执行 `python3 -I 群聊/回放/会话11/compare3.py serve`），12 道，每道三版并排，点哪张更容易看懂，再点「其次」就能排先后（可以不点）。有学生照片，只在本机看。选完告诉 agent。哪版答错了另列在 `群聊/回放/会话11/核对.md`，**选完再看**，免得影响。
