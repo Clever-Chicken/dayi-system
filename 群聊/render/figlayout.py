@@ -5,6 +5,7 @@
 2. arrange(prep)：按量到的大小排。每个标注有一串候选位置，落在框外、碰到别的字、压在曲线、谱线、轴上的都不要；
    一圈都放不下就拉一条细引线放远一点；还放不下就把图加高重排；最后仍放不下的不画，记进 problems。所以画出来的图里字不会叠。
    单独标的点在横轴上或横轴上方的，值只放横轴上面，不进下面的刻度那一行（会话 11，决策第 164 条）。
+   纵轴刻度的值先放自己那一高度（挤就同一高度往外挪）；不在自己那一高度的，再近也拉引线（会话 11，决策第 166 条）。
 
 坐标系：一张小图（Panel）的画布宽 W、高 H，左上角是原点，单位 CSS px。
 """
@@ -26,6 +27,7 @@ HARD, SOFT = 1000.0, 5.0                 # 压在线上的代价：实线（曲�
 CELL = 16
 WIDE_NAME = 90                         # 横轴名比这宽就不放在箭头右边
 GAP = 2.0                                 # 字和字、字和线至少隔这么多
+LEAD = 15                                 # 字离锚点超过这么远就拉引线
 
 
 @dataclass(eq=False)
@@ -589,13 +591,29 @@ def _fix(pl: Placer, lab: Label, x: float, y: float) -> None:
     pl.rects.append((x, y, x + lab.w, y + lab.h))
 
 
-def _finish(pr: PanelPrep, svg: list[str], anchors: list[tuple[Label, float, float]]) -> tuple[str, list[Label]]:
-    """引线、没放下的字。"""
+def _nearest(lab: Label, x: float, y: float) -> tuple[float, float]:
+    """字框上离 (x, y) 最近的点，引线拉到这里。"""
+    return min(max(x, lab.x), lab.x + lab.w), min(max(y, lab.y), lab.y + lab.h)
+
+
+def _ytick_anchor(pl: Placer, t: Tick, ax_x: float, Y: float, anchors: list) -> None:
+    """纵轴刻度的字放好以后记锚点。不在自己那一高度的（字框上下没盖住刻度），再近也拉引线，不然看着像标的是别的高度
+    （会话 11 test-55 的「1」，决策第 166 条）；横线自带的刻度（没有小横线）线本身标出了高度，照旧。引线登记成灰线，后放的字尽量不压。"""
+    lab = t.label
+    far = 2 if t.mark and not lab.y - 0.5 <= Y <= lab.y + lab.h + 0.5 else LEAD
+    end = _nearest(lab, ax_x, Y)
+    if math.dist((ax_x, Y), end) > far:
+        pl.line([(ax_x, Y), end], SOFT, 0)
+    anchors.append((lab, ax_x, Y, far))
+
+
+def _finish(pr: PanelPrep, svg: list[str], anchors: list[tuple]) -> tuple[str, list[Label]]:
+    """引线、没放下的字。anchors 每项 (字, 锚点 x, 锚点 y[, 离锚点多远就拉引线，默认 LEAD])。"""
     lead = []
-    for lab, ax, ay in anchors:
+    for lab, ax, ay, *far in anchors:
         if lab.placed:
-            nx, ny = min(max(ax, lab.x), lab.x + lab.w), min(max(ay, lab.y), lab.y + lab.h)
-            if math.dist((ax, ay), (nx, ny)) > 15:
+            nx, ny = _nearest(lab, ax, ay)
+            if math.dist((ax, ay), (nx, ny)) > (far[0] if far else LEAD):
                 lead.append(_line(ax, ay, nx, ny, "#9A9A9A", 0.8))
     return "".join(lead + svg), [l for l in pr.labels if l.must and not l.placed]
 
@@ -731,7 +749,7 @@ def _draw_plot(pr: PanelPrep, H: float, deadline: float) -> tuple[str, list[Labe
             svg.append(_poly(q, INK[c.color], 1.6 if c.dash or c.color == "gray" else 2.2, "5 4" if c.dash else ""))
             pl.line(q, HARD)
     # 谱线、序列、点
-    anchors: list[tuple[Label, float, float]] = []
+    anchors: list[tuple] = []
     for m in p.impulses:
         if x0 - 1e-9 <= m.x.v <= x1 + 1e-9:
             x, y = fx(m.x.v), fy(m.y.v)
@@ -761,7 +779,7 @@ def _draw_plot(pr: PanelPrep, H: float, deadline: float) -> tuple[str, list[Labe
     # 轴名：横轴名在箭头右边，纵轴名在箭头上面，位置都是留好的
     _place_axis_names(pr, pl, ax_x, ay, H)
     _place_xticks(pr, pl, fx, ay, ax_x, xh, anchors)
-    _place_yticks(pr, pl, fy, ax_x, yw, anchors)
+    _place_yticks(pr, pl, fy, ax_x, anchors)
     if grid:
         for v, lab in sorted(pr.grid, key=lambda q: -abs(q[0])):
             Y = fy(v)
@@ -880,14 +898,16 @@ def _thin_lines(pr: PanelPrep, ticks: list[Tick], fx) -> list[Tick]:
     return keep
 
 
-def _place_yticks(pr: PanelPrep, pl: Placer, fy, ax_x, yw, anchors) -> None:
+def _place_yticks(pr: PanelPrep, pl: Placer, fy, ax_x, anchors) -> None:
     for t in sorted((t for t in pr.yt if t.label), key=lambda t: (not t.label.must, -abs(t.at))):
         lab, Y = t.label, fy(t.at)
         w, h = lab.w, lab.h
-        c = [(ax_x - 6 - w, Y - h / 2, 0), (ax_x + 7, Y - h / 2, 5), (ax_x - 6 - w, Y - h - 4, 6), (ax_x + 7, Y - h - 4, 7),
-             (ax_x - 6 - w, Y + 4, 8), (ax_x + 7, Y + 4, 9), (ax_x - 10 - w - yw, Y - h / 2, 10)]
+        # 先放自己那一高度：紧挨着轴，左边优先；紧挨着的被曲线占了，就在同一高度往外挪（拉引线）。整行都放不下才往上下挪
+        c = [(ax_x - 6 - w, Y - h / 2, 0), (ax_x + 7, Y - h / 2, 5)]
+        c += [(x, Y - h / 2, 6 + d * 0.05 + s) for d in range(6, 66, 6) for x, s in ((ax_x - 6 - w - d, 0), (ax_x + 7 + d, 1))]
+        c += [(ax_x - 6 - w, Y - h - 4, 12), (ax_x + 7, Y - h - 4, 13), (ax_x - 6 - w, Y + 4, 14), (ax_x + 7, Y + 4, 15)]
         if pl.put(lab, c, (ax_x, Y)):
-            anchors.append((lab, ax_x, Y))
+            _ytick_anchor(pl, t, ax_x, Y, anchors)
 
 
 def _place_name(pl: Placer, lab: Label, parts, anchors) -> None:
@@ -984,7 +1004,7 @@ def _draw_pz(pr: PanelPrep, H: float, deadline: float) -> tuple[str, list[Label]
         svg.append(_dot(fx(m.x.v), fy(m.y.v), 3.4, INK[m.color]))
         pl.box(fx(m.x.v), fy(m.y.v), 3.4)
     _place_axis_names(pr, pl, ax_x, ay, H)
-    anchors: list[tuple[Label, float, float]] = []
+    anchors: list[tuple] = []
     for m, lab in pr.vecs:
         if lab:
             a, b = (fx(m.x.v), fy(m.y.v)), (fx(m.x2.v), fy(m.y2.v))
@@ -1014,7 +1034,7 @@ def _draw_pz(pr: PanelPrep, H: float, deadline: float) -> tuple[str, list[Label]
             c = [(ax_x - 6 - lab.w, Y - lab.h / 2, 0), (ax_x + 7, Y - lab.h / 2, 3)]
             c += [(ax_x + s, Y + dy, 6 + abs(dy + lab.h / 2) * 0.3) for dy in (-lab.h - 2, 2, -lab.h - 8, 8) for s in (-6 - lab.w, 7)]
             if pl.put(lab, c, (ax_x, Y)):
-                anchors.append((lab, ax_x, Y))
+                _ytick_anchor(pl, t, ax_x, Y, anchors)
     for lab in pr.notes:
         _place_free(pl, lab, H)
     return _finish(pr, svg, anchors)

@@ -169,6 +169,12 @@ def _boxes_of(res: list[dict]) -> list[str]:
     return box_problems(res, card.rendered_dom(page_html))
 
 
+def _svg_lines(svg: str, color: str) -> list[tuple[float, float, float, float]]:
+    """SVG 里某个颜色的直线段 (x1, y1, x2, y2)。"""
+    return [tuple(map(float, m.groups())) for m in re.finditer(
+        r'<line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)" stroke="' + re.escape(color) + '"', svg)]
+
+
 def line_problems(res: list[dict]) -> list[str]:
     """字框碰没碰画出来的实线（从 SVG 里读线段，灰色虚线、网格线、引线不算）。"""
     out = []
@@ -314,6 +320,31 @@ def run_figdata() -> list[dict]:
         zeros = [t.label for t in pr.tips if t.pref == "point" and abs(t.y) < 1e-9]
         rows.append({"name": f"横轴上的点的值放在横轴上方：{kind}", "ok": bool(zeros) and all(l.placed and l.y + l.h < row for l in zeros)
                      and not bad and not r["checks"]["problems"], "bad": bad[:4], "zeros": [(round(l.y + l.h, 1), round(row, 1)) for l in zeros]})
+    # 会话 11 方案 A 第二轮（决策第 166 条）：纵轴刻度的值要么落在自己那一高度（字框上下盖住刻度），要么拉引线到刻度。
+    # 第一张是 test-55 新版的原图数据：峰顶正好在纵轴上，「1」原来被挤到峰顶上方、没拉引线，看着像峰值不到 1；
+    # 第三张是零极点图，两个刻度挨得近，上面那个原来被挤开、也没拉引线
+    own_row = [("spectrum", r'''{"title":"幅频特性","y":"|H(e^{j\\omega})|","xlim":[-6.283,6.283],"xticks":[[-6.283,"-2π"],[-3.142,"-π"],[0,"0"],
+[3.142,"π"],[6.283,"2π"]],"yticks":[0,1],"bands":[[0,3.142,"所画基本段"]],"curves":[{"segs":[{"from":-6.283,"to":6.283,"A":1,"w":0.5,"abs":true}]}]}'''),
+               ("waveform", '{"curves":[{"pts":[[-2,0],[-0.4,1],[0.4,1],[2,0]]}],"yticks":[1,"1/2"]}'),
+               ("pole-zero", '{"poles":[[0.5,1],[0.3,1.15]],"zeros":[[-0.5,0]]}')]
+    res, _, dom = page(own_row)
+    bad = box_problems(res, dom) + line_problems(res)
+    for (kind, _), r in zip(own_row, res):
+        pr = r["preps"][0]
+        # 纵轴刻度的小横线（长 6、横的）从上到下，对上刻度值从大到小，得出每个刻度在哪个高度
+        marks = sorted((y1, x1 + 3) for x1, y1, x2, y2 in _svg_lines(pr.svg, "#000") if abs(y1 - y2) < 0.01 and abs(x2 - x1 - 6) < 0.01)
+        ticks = sorted((t for t in pr.yt if t.mark), key=lambda t: -t.at)
+        leads = _svg_lines(pr.svg, "#9A9A9A")
+        off, seen = [], 0
+        for t, (Y, ax) in zip(ticks, marks) if len(ticks) == len(marks) else ():
+            lab = t.label
+            if not lab or not lab.placed or abs(t.at) < 1e-9:
+                continue
+            seen += 1
+            if not lab.y - 0.5 <= Y <= lab.y + lab.h + 0.5 and not any(abs(a - ax) < 0.6 and abs(b - Y) < 0.6 for a, b, _, _ in leads):
+                off.append((lab.text, round(lab.y, 1), round(lab.y + lab.h, 1), round(Y, 1)))
+        rows.append({"name": f"纵轴刻度的值落在自己那一高度，不然拉引线：{kind}", "ok": seen > 0 and not off and not bad and not r["checks"]["problems"],
+                     "bad": bad[:4], "刻度和小横线": (len(ticks), len(marks)), "不在自己那一高度又没引线": off})
     bodies = random_bodies(64)
     res, _, dom = page(bodies)
     bad = box_problems(res, dom) + line_problems(res)
