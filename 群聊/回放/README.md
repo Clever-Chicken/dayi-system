@@ -4,7 +4,7 @@
 
 ## 现状（2026-11-29 北京时间）
 
-- **会话 11（最新，画图原型和瘦身提示词，停在三版对照页）**：决策第 152–157 条。波形、频谱、零极点、序列改成模型给数据、代码画（`群聊/render/README.md`「图数据」），提示词另写瘦身版（乙）和最小版（丙），各在 12 道上跑 gpt-6.2-sol、xhigh，和现在的（甲，`newtest-g2a`）并排。
+- **会话 11（最新，画图原型和瘦身提示词，用户已选完）**：决策第 152–157 条。12-02 用户选完，另请 12 个 Sonnet 盲评，以 Sonnet 为主（第 163 条）：甲 > 乙 > 丙，甲不换；逐题对照、图检查漏的两处、漏写的基础公式在 `会话11/Sonnet评审.md`。波形、频谱、零极点、序列改成模型给数据、代码画（`群聊/render/README.md`「图数据」），提示词另写瘦身版（乙）和最小版（丙），各在 12 道上跑 gpt-6.2-sol、xhigh，和现在的（甲，`newtest-g2a`）并排。
   - **提示词**：skill 仓库 `src/group-lean.md`、`src/group-min.md`、`src/图数据写法.md`，`build.py` 生成 `dist/SOUL-group-lean.md`（12,815 字节）、`dist/SOUL-group-min.md`（5,116 字节），不推给任何机器人。`qa.md` 没动，`SKILL.md`、`dist/SOUL.md`、`dist/SOUL-group.md` 逐字不变（md5 `7a6279bb`、`c55a4b1a`、`7d3ad84f`）。
   - **回放**：`proto-b`（乙）、`proto-c`（丙），`--soul` 指到上面两份，命令：
 
