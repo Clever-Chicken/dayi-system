@@ -3,9 +3,10 @@
     python3 -I 群聊/回放/serve.py [端口，默认 8772]               第一轮盲测（A、B 两份），分数写 打分.json
     python3 -I 群聊/回放/serve.py [端口，默认 8776] --single      新测试集单模型打分（会话 9，make_score.py 出的页），分数写 打分-新测试集.json
     python3 -I 群聊/回放/serve.py 8778 --single --tag gpt        第二次验收（会话 10，make_score.py --tag gpt 出的页），分数写 打分-新测试集-gpt.json
+    python3 -I 群聊/回放/serve.py 8782 --single --tag accept     换版验收（make_score.py --set accept --tag accept 出的页），分数写 打分-新测试集-accept.json
 
 然后在内置浏览器里开打印出来的地址（页面里有学生照片和昵称，只在本机看）。
---single 时：只给 打分-新测试集.html、新测试集/img/、data/days/resources/；题号取 群聊/题集/test.jsonl（新测试集）；
+--single 时：只给 打分-新测试集.html、新测试集/img/、data/days/resources/；题号取 make_score.py 写的 新测试集[-tag]/来源.json 的 ids；
 POST /api/score 改一道题：{"id", "grade": 三档之一} 或 {"id", "misread": true/false} 或 {"id", "note"}，不分 A、B。
 盲测那一页的题号改从 盲测/对应.json 读（会话 9 起 test.jsonl 换成了新测试集，旧题并进了训练集）。
 - 只给这几处的文件：打分页本身、盲测/img/（按 A、B 命名的卡片）、data/days/resources/（题图和学长发的图）。
@@ -30,8 +31,8 @@ if SINGLE:
     SCORES = P["scores"]
     ALLOWED_FILES = ("/" + P["page"].relative_to(ROOT).as_posix(),)
     ALLOWED_DIRS = (P["url_dir"], "/data/days/resources/")
-    TEST_IDS = {json.loads(l)["id"] for l in open(ROOT / "群聊/题集/test.jsonl", encoding="utf-8")}
-    NOTE = (f"新测试集单模型打分，serve.py --single{' --tag ' + TAG if TAG else ''} 写的。"
+    TEST_IDS = set(json.loads((P["out_dir"] / "来源.json").read_text(encoding="utf-8"))["ids"])
+    NOTE = (f"单模型打分，serve.py --single{' --tag ' + TAG if TAG else ''} 写的。"
             f"回复出自哪一轮（label、模型、提示词）见 {P['out_dir'].name}/来源.json。")
 else:
     SCORES = HERE / "打分.json"

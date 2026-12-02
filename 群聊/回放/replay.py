@@ -5,6 +5,8 @@
     python3 -I 群聊/回放/replay.py --set train --label train-s1 --render-only     # 不重跑模型，只重新渲染
     python3 -I 群聊/回放/replay.py --backend laogou --set test --label newtest-gpt [--only test-33] [--price 输入,缓存读,输出]
                                                                      # 照 Hermes 调中转站（会话 10，见 laogou.py）
+    python3 -I 群聊/回放/replay.py --backend laogou --set accept --label accept-b3 --soul <SOUL-group-lean.md> --price 2,0.1,10
+                                                                     # 换版验收 30 道（群聊/题集/accept.jsonl，决策第 157、167 条）
 
 照 回归测试/regress_run.py 的 hermes 变体：claude -p --system-prompt-file SOUL-group.md --tools ""，题图作为真图片块（base64）发，
 一轮一轮发；在空的临时目录里跑，不存会话。另加两项：
@@ -242,7 +244,7 @@ def rerender(q, outroot):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--set", required=True, choices=["train", "test"])
+    ap.add_argument("--set", required=True, choices=["train", "test", "accept"], help="群聊/题集/<set>.jsonl")
     ap.add_argument("--label", required=True)
     ap.add_argument("--backend", choices=["claude", "laogou"], default="claude",
                     help="claude：claude -p（原来的跑法）；laogou：照 Hermes 直接请求中转站（laogou.py）")

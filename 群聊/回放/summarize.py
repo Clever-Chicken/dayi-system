@@ -74,8 +74,9 @@ def main_single(a):
     """新测试集单模型打分的汇总（会话 9；会话 10 加 --tag、--vs、--tuned）。"""
     P, src, run, scores = load_single(a.tag)
     label = src["label"]
-    qs = {json.loads(l)["id"]: json.loads(l) for l in open(ROOT / "群聊/题集/test.jsonl", encoding="utf-8")}
-    assert list(qs) == src["ids"], "test.jsonl 的题和打分页的题对不上，先重跑 make_score.py"
+    qset = src.get("set", "test")   # make_score.py --set 写的；会话 9、10 的 来源.json 没有这一项，是 test
+    qs = {json.loads(l)["id"]: json.loads(l) for l in open(ROOT / f"群聊/题集/{qset}.jsonl", encoding="utf-8")}
+    assert list(qs) == src["ids"], f"{qset}.jsonl 的题和打分页的题对不上，先重跑 make_score.py"
     metas = {qid: json.loads((HERE / "runs" / label / qid / "meta.json").read_text(encoding="utf-8")) for qid in qs}
     turn = {qid: m["turns"][-1] for qid, m in metas.items()}
     grade = {qid: (scores.get(qid) or {}).get("grade") for qid in qs}

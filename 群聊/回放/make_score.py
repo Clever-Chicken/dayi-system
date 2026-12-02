@@ -2,10 +2,12 @@
 
     python3 -I 群聊/回放/make_score.py --label newtest-s10      → 群聊/回放/打分-新测试集.html
     python3 -I 群聊/回放/make_score.py --label newtest-gpt --tag gpt   → 打分-新测试集-gpt.html、新测试集-gpt/（会话 10）
+    python3 -I 群聊/回放/make_score.py --set accept --label accept-b3 --tag accept   → 换版验收 30 道（决策第 157、167 条）
 
---tag 让第二次验收另用一套文件（页面、卡片目录、来源、分数），不覆盖前一次的；不带 --tag 照旧。
+--tag 让第二次验收另用一套文件（页面、卡片目录、来源、分数），不覆盖前一次的；不带 --tag 照旧。--set 不是 test 时不带 --tag 就用 set 名当 tag。
 
-- 题取 群聊/题集/test.jsonl（会话 9 起是新测试集 test-31～test-60），回复取 runs/<label>/<id>/ 最后一轮。
+- 题取 群聊/题集/<set>.jsonl（默认 test，会话 9 起是新测试集 test-31～test-60；accept 是换版验收 test-61～test-90），
+  回复取 runs/<label>/<id>/ 最后一轮。
 - 学生看到的是什么，页面就放什么：第 1 条是 render_reply 拆出来的 text.txt；卡片出成了才放卡片。
 - 卡片 PNG 拷成 新测试集/img/<id>.png（不进 git，重跑本脚本可重建），页面只引用这些；来源（label、模型、提示词 md5）写进 新测试集/来源.json。
 - 页面里不放模型名、用时和 token，免得影响打分；这些在 stats.py 出的 回放-<label>.md 里。
@@ -45,10 +47,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--label", required=True)
     ap.add_argument("--tag", help="另用一套文件（会话 10 的 GPT 重跑用 gpt），不覆盖会话 9 的打分页")
+    ap.add_argument("--set", default="test", choices=["test", "accept"], help="群聊/题集/<set>.jsonl")
     a = ap.parse_args()
+    if a.set != "test" and not a.tag:
+        a.tag = a.set   # 免得覆盖会话 9 那套（打分-新测试集.html、新测试集/）
     P = paths(a.tag)
     OUT_DIR, PAGE = P["out_dir"], P["page"]
-    qs = [json.loads(l) for l in open(ROOT / "群聊/题集/test.jsonl", encoding="utf-8")]
+    qs = [json.loads(l) for l in open(ROOT / f"群聊/题集/{a.set}.jsonl", encoding="utf-8")]
     run = json.loads((HERE / "runs" / a.label / "run.json").read_text(encoding="utf-8"))
     img = OUT_DIR / "img"
     if img.exists():
@@ -68,10 +73,10 @@ def main():
                       "followups": [{"time": r["time"][5:16], "text": r["text"], "images": ["/" + p for p in r["images"]]}
                                     for r in q.get("followups") or []],
                       "reply": {"text": s["text"], "card": url, "card_broken": s["card_broken"]}})
-    (OUT_DIR / "来源.json").write_text(json.dumps({"label": a.label, "model": run["model"], "effort": run["effort"],
+    (OUT_DIR / "来源.json").write_text(json.dumps({"set": a.set, "label": a.label, "model": run["model"], "effort": run["effort"],
                                                    "soul_md5": run.get("soul_md5"), "skill_head": run.get("skill_head"),
                                                    "ids": [q["id"] for q in qs]}, ensure_ascii=False, indent=1), encoding="utf-8")
-    title = "新测试集打分" + ("（第二次）" if a.tag else "")
+    title = "换版验收打分" if a.set == "accept" else "新测试集打分" + ("（第二次）" if a.tag else "")
     PAGE.write_text(TEMPLATE.replace("新测试集打分", title).replace("__DATA__", json.dumps(items, ensure_ascii=False).replace("</", "<\\/")),
                     encoding="utf-8")
     print(PAGE.name, len(items), f"道；来源在 {OUT_DIR.name}/来源.json")

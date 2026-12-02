@@ -4,7 +4,7 @@
 
 ## 现状（2026-11-29 北京时间）
 
-- **会话 11（最新，画图原型和瘦身提示词，用户已选完）**：决策第 152–157 条。12-02 用户选完，另请 12 个 Sonnet 盲评，以 Sonnet 为主（第 163 条）：甲 > 乙 > 丙，甲不换；逐题对照、图检查漏的两处、漏写的基础公式在 `会话11/Sonnet评审.md`。波形、频谱、零极点、序列改成模型给数据、代码画（`群聊/render/README.md`「图数据」），提示词另写瘦身版（乙）和最小版（丙），各在 12 道上跑 gpt-6.2-sol、xhigh，和现在的（甲，`newtest-g2a`）并排。
+- **会话 11（最新，画图原型和瘦身提示词；12-02 换版验收没过线，见下面「验收」）**：决策第 152–157 条。12-02 用户选完，另请 12 个 Sonnet 盲评，以 Sonnet 为主（第 163 条）：甲 > 乙 > 丙，甲不换；逐题对照、图检查漏的两处、漏写的基础公式在 `会话11/Sonnet评审.md`。波形、频谱、零极点、序列改成模型给数据、代码画（`群聊/render/README.md`「图数据」），提示词另写瘦身版（乙）和最小版（丙），各在 12 道上跑 gpt-6.2-sol、xhigh，和现在的（甲，`newtest-g2a`）并排。
   - **提示词**：skill 仓库 `src/group-lean.md`、`src/group-min.md`、`src/图数据写法.md`，`build.py` 生成 `dist/SOUL-group-lean.md`（12,815 字节）、`dist/SOUL-group-min.md`（5,116 字节），不推给任何机器人。`qa.md` 没动，`SKILL.md`、`dist/SOUL.md`、`dist/SOUL-group.md` 逐字不变（md5 `7a6279bb`、`c55a4b1a`、`7d3ad84f`）。
   - **回放**：`proto-b`（乙）、`proto-c`（丙），`--soul` 指到上面两份，命令：
 
@@ -45,6 +45,15 @@
       3. test-48 的主表和盲评用 `proto-b3` 那一遍，图没画出来也照用，不挑遍。
       4. 盲评提示词 test-48 的「形象」补充写成「漏了峰值、形状不对也扣分」。
       5. test-41、test-57 Sonnet 标的两处都没算答错（理由见上），所以判「过线」。你要是认为 test-41 开头的「是」算答错，就还不换。
+  - **验收（12-02，决策第 157、167 条）**：另抽 30 道新题（`群聊/题集/accept.jsonl`，test-61～test-90），新版每道跑一遍，agent 核对错、每道一个 Sonnet 打三档。**没过线：答错 2 道（test-61、test-62），另有 test-63 存疑；Sonnet 打能直接发 10 道，要 21 道。** 结果在 `会话11/验收/`（`核对.md`、`Sonnet打分.md`、`图检查.md`），这个目录不上 GitHub。
+    - **回放**：`accept-b3`，`replay.py --backend laogou --set accept --label accept-b3 --soul <SOUL-group-lean.md> --jobs 4 --price 2,0.1,10`。提示词 md5 `e1c1f549`（skill `ce19e9e0`），开跑前核过，验收期间没改。统计在 `回放-accept-b3.md`。
+    - **结果**：30 份都能被渲染脚本解析，严格格式 28/30（test-63、test-85 由渲染器补上）；图 20 张，19 张编成、不叠，test-77 那张数据里只有底色带和虚线，被拒收；test-89、test-76 的图标注挨错了线（刻度换到轴上方，读着像数值），`check_figs.py` 查不出。整段用时中位 113.6 秒，超 5 分钟 2 道（test-69 421 秒、test-83 336 秒）；估的花费 2.29 美元。
+    - **Sonnet 打分**：提示词 `会话11/打分提示词.md`（单份、三档），材料 `sonnet_bundle.py OUT accept-b3 --set accept`（放 scratchpad）。改改能发的 17 道结论都对，扣分多在讲解偏简、跳了关键一步、记号没定义。
+    - **打分页**：`make_score.py --set accept --label accept-b3` 出 `打分-新测试集-accept.html`，`serve.py 8782 --single --tag accept` 在本机开，点不点自便。
+    - **代用户定的**：
+      1. 30 道照会话 9 的抽法，种子 20261202；会话 9 以后提示词的范例没出自剩下的候选线程，没另外排除。test-82 两句问的是一件事，改成一问。
+      2. test-62 agent 先记要小改，Sonnet 判不能发后再核，按国内教材的约定改记答错。test-82 Sonnet 判不能发，agent 认为是写法约定，没算答错。test-63 存疑，没算答错。三处你要推翻就说，都不改变没过线。
+      3. 打分页的 tag 用 `accept`；`--set` 不是 test 又没给 `--tag` 时，`make_score.py` 自动用 set 名当 tag，免得覆盖会话 9 那一页。
 - **会话 10 第二轮（GPT 改画图积极性，停在小图集）**：决策第 136–140 条（4 条候选都照推荐）。改了群聊版提示词（skill `990ae36e`）和渲染器的 Unicode 兜底，在 gpt-6.2-sol 上重跑 34 轮，出小图集，停下等用户看。
   - **改了什么**：
     - 提示词群聊段（`src/qa.md`，私聊两份 md5 不变 `7a6279bb`、`c55a4b1a`；群聊版 `b4587b11` → `7d3ad84f`）：

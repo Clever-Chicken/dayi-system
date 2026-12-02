@@ -21,7 +21,7 @@ def load(label):
     d = HERE / "runs" / label
     run = json.loads((d / "run.json").read_text(encoding="utf-8"))
     sets = {}
-    for name in ("train", "test"):
+    for name in ("train", "test", "accept"):
         for l in open(ROOT / f"群聊/题集/{name}.jsonl", encoding="utf-8"):
             q = json.loads(l)
             sets[q["id"]] = q
@@ -101,7 +101,7 @@ def main():
     tot = [t["total_s"] for _, _, t in ok_turns]
     txt = [t["text_s"] for _, _, t in ok_turns]
     out = [f"# 群聊回放 {a.label}", "",
-           f"题集 {run['set']}，模型 {run['model']}，思考 {run['effort']}，提示词 `SOUL-group.md` md5 `{run.get('soul_md5')}`"
+           f"题集 {run['set']}，模型 {run['model']}，思考 {run['effort']}，提示词 `{Path(run.get('soul', 'SOUL-group.md')).name}` md5 `{run.get('soul_md5')}`"
            f"（skill 仓库 {run.get('skill_head')}{'，有未提交改动' if run.get('skill_dirty') else ''}），并发 {run.get('jobs')}，开跑 {run['started']}（北京时间）。",
            "", ("跑法 `replay.py --backend laogou`（照 Hermes 直接请求中转站 " + str(run.get("base_url")) + "），" if run.get("backend") == "laogou" else "")
            + "脚本 `replay.py`，统计 `stats.py`。用时口径见 `stats.py` 开头：文字 s 是插件能发第 1 条的时刻，整段 s 是模型写完加 Mac 渲染。", ""]
