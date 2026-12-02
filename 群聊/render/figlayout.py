@@ -4,6 +4,7 @@
 1. prepare(fig)：定坐标范围、列出要标的字（Label）。card 把这些字藏在第一趟的页面里，量出每个的宽高；
 2. arrange(prep)：按量到的大小排。每个标注有一串候选位置，落在框外、碰到别的字、压在曲线、谱线、轴上的都不要；
    一圈都放不下就拉一条细引线放远一点；还放不下就把图加高重排；最后仍放不下的不画，记进 problems。所以画出来的图里字不会叠。
+   单独标的点在横轴上或横轴上方的，值只放横轴上面，不进下面的刻度那一行（会话 11，决策第 164 条）。
 
 坐标系：一张小图（Panel）的画布宽 W、高 H，左上角是原点，单位 CSS px。
 """
@@ -427,13 +428,19 @@ class Placer:
                         c += k
         return c
 
-    def put(self, lab: Label, cands: list[tuple[float, float, float]], anchor: tuple[float, float] | None = None) -> bool:
-        """放到代价最小的候选位置；都放不下、又给了 anchor 的，在整个框里找离 anchor 最近的空处（再拉引线）。"""
+    def put(self, lab: Label, cands: list[tuple[float, float, float]], anchor: tuple[float, float] | None = None,
+            avoid: tuple[float, float, float, float] | None = None) -> bool:
+        """放到代价最小的候选位置；都放不下、又给了 anchor 的，在整个框里找离 anchor 最近的空处（再拉引线）。
+        avoid 是这一个字不许进的一块 (左, 上, 右, 下)，只管这一次。"""
+        if avoid:
+            self.rects.append(avoid)
         best = self._best(lab, cands)
         if best is None and anchor and lab.must:
             grid = [(x, y, math.dist((x + lab.w / 2, y + lab.h / 2), anchor)) for x in range(0, int(self.w - lab.w) + 1, 6)
                     for y in range(0, int(self.h - lab.h) + 1, 5)]
             best = self._best(lab, sorted(grid, key=lambda c: c[2]))
+        if avoid:
+            self.rects.remove(avoid)
         if best is None:
             return False
         _, lab.x, lab.y, base = best
@@ -768,7 +775,12 @@ def _draw_plot(pr: PanelPrep, H: float, deadline: float) -> tuple[str, list[Labe
         t.label.must = t in shown
     for t in shown + [t for t in tips if t.pref == "point"]:
         cx, cy = fx(t.x), fy(t.y)
-        pl.put(t.label, _around(cx, cy, t.label.w, t.label.h, "up" if t.pref == "point" else t.pref, 5), (cx, cy))
+        cands = _around(cx, cy, t.label.w, t.label.h, "up" if t.pref == "point" else t.pref, 5)
+        # 轴上和轴上方的点，值只放横轴上面（近处没空就拉引线放远一点）：横轴下面那一行是刻度，值放进去像刻度
+        # （会话 11 test-48：ω=−π/2 处零点的「0」）。整个上半边都放不下，才照原来的办法放
+        below_axis = (0.0, ay, W, H + MAX_LABEL_H)
+        if not (t.pref == "point" and t.y >= -1e-9 and pl.put(t.label, cands, (cx, cy), avoid=below_axis)):
+            pl.put(t.label, cands, (cx, cy))
         anchors.append((t.label, cx, cy))
     for m, lab in pr.bands:
         if lab:

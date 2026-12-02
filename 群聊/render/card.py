@@ -10,6 +10,8 @@
 
 安全：
 - 步骤文字全部 HTML 转义，只有 \\( \\)、\\[ \\]（和修过的 $ $、$$ $$）里的内容交给 KaTeX，放在 data-tex 属性里，不拼进 HTML。
+  定界符外面像 TeX 的（e^{jπ/4}、\\omega_0）由 unicode_fix.fix_bare 换成 Unicode 字符（2026-12-02 会话 11，决策第 164 条），
+  换完再删一遍网址，照样转义，不交给 KaTeX；算格式不对。
 - KaTeX 用本地文件（katex/），trust: false，maxExpand、maxSize 都设上限；\\href、\\url 和看着像网址的字先删掉。
 - 页面是单个自包含文件：KaTeX 的 JS、CSS、字体，图的 PNG 都内联成 data URI；CSP default-src 'none'，不连任何网络。
 - Chrome 用临时 user-data-dir，代理指到不存在的端口，超时连子进程一起杀。
@@ -35,6 +37,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import figlayout  # noqa: E402
 import reply_format  # noqa: E402
+import unicode_fix  # noqa: E402
 KATEX = HERE / "katex"
 WIDTH, SCALE, CHROME_TIMEOUT = 375, 3, 40
 FIG_PX_PER_CM = 29.5      # 图按实际尺寸缩到 0.78 倍：12pt 的字在卡片里约 12.5px；太宽的再缩到框宽
@@ -63,7 +66,9 @@ NOTE_DOLLAR = "公式用了 $ 而不是 \\( \\)、\\[ \\]"
 NOTE_BOLD = "步骤里有 Markdown 粗体 **，已去掉"
 NOTE_UNPAIRED = "有没配对的 \\( \\) 或 \\[ \\]，按文字显示"
 NOTE_CLOSED = "最后一个公式没写 \\] 或 \\)，已补上"
-FORMAT_NOTES = (NOTE_DOLLAR, NOTE_BOLD, NOTE_UNPAIRED, NOTE_CLOSED)   # 算格式不对的几种；删网址、HTML 标签是内容问题，只记
+NOTE_BARE = "步骤文字里有写在 \\( \\) 外面的 TeX，已换成 Unicode"
+NOTE_BARE_SKIPPED = "步骤文字里有写在 \\( \\) 外面的 TeX，认不全，原样显示"
+FORMAT_NOTES = (NOTE_DOLLAR, NOTE_BOLD, NOTE_UNPAIRED, NOTE_CLOSED, NOTE_BARE, NOTE_BARE_SKIPPED)   # 算格式不对的几种；删网址、HTML 标签是内容问题，只记
 
 
 def clean(text: str, notes: list[str]) -> str:
@@ -147,6 +152,12 @@ def _step_html(text: str, notes: list[str]) -> str:
                 content = content.lstrip("\n ")
             if i + 1 < len(parts) and parts[i + 1][0] == "display":
                 content = content.rstrip("\n ")
+            content, done, skipped = unicode_fix.fix_bare(content)   # 定界符外面的 e^{…}、\omega 换成 Unicode，换不了的原样
+            if done:
+                notes.append(NOTE_BARE)
+                content = clean(content, notes)   # 换出来的字可能拼成网址（\text{www}.\text{evil}.\text{cn}），再删一遍
+            if skipped:
+                notes.append(NOTE_BARE_SKIPPED)
             buf.append(html.escape(content))
         else:
             tag = "div" if kind == "display" else "span"

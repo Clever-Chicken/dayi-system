@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """第 1 条纯文字的 Unicode 兜底转写（决策第 74 条）。只用标准库，能单独 import：会话 4 的插件读到 <<<CARD 先发文字时调它，
-render_reply.py 写 text.txt 前也调它。
+render_reply.py 写 text.txt 前也调它。卡片步骤里写在 \\( \\) 外面的 TeX 也用这里的办法换（fix_bare，会话 11，决策第 164 条）。
 
     from unicode_fix import fix_text
     text, changes = fix_text(text)      # changes：[{"line": 行号, "before": 原行, "after": 新行}]
+    text, done, skipped = fix_bare(步骤文字里公式外面的一段)   # card._step_html 调
 
     python3 unicode_fix.py 文件...       # 打印每个文件改了哪些行
 
@@ -133,6 +134,7 @@ _SQRT = re.compile(r"\\sqrt\s*(?:" + _GROUP + r"|([0-9A-Za-zα-ωΑ-Ω]))")
 _STRIP = re.compile(r"\\(?:text|mathrm|operatorname|mathbf|mathit|boldsymbol|rm)\s*" + _GROUP)
 _WORD = re.compile(r"\\([A-Za-z]+)( (?=[0-9A-Za-zα-ωΑ-Ω]))?")   # 后面那个空格只在希腊字母后去掉（\omega t → ωt）
 _SCRIPT = re.compile(r"([\^_])(?:" + _GROUP + r"|([^({\s]))")
+_KEEP_SUB = "\ue000"                   # 换不成下标字符的 _{…}，换完前的占位符
 
 
 def _paren(x: str) -> str:
@@ -175,14 +177,14 @@ def _tex_to_text(tex: str) -> str | None:
                 return "".join(table[c] for c in body)
             if mark == "^":
                 return "^∞" if body == "∞" else f"^({body})"
-            return "_" + body
+            return _KEEP_SUB + body       # 写成 _eq，先用占位符：不然下一遍又把 _e 换成 ₑ，R_{eq} 成了 Rₑq
         t2 = _SCRIPT.sub(script, t2)
         if t2 == t:
             break
         t = t2
     if "\\" in t or "{" in t or "}" in t:
         return None
-    return re.sub(r" {2,}", " ", t).strip()
+    return re.sub(r" {2,}", " ", t.replace(_KEEP_SUB, "_")).strip()
 
 
 def _latex(line: str, skipped: list[str]) -> str:
@@ -193,6 +195,30 @@ def _latex(line: str, skipped: list[str]) -> str:
             return m.group(0)
         return got
     return _MATH.sub(rep, line)
+
+
+# ---- 卡片步骤里写在 \( \) 外面的 TeX（会话 11，决策第 164 条：test-43 的 @@ 标题写了 e^{jπ/4}，卡片上原样显示）----
+_BRACES = r"\{(?:[^{}\n]|\{(?:[^{}\n]|\{[^{}\n]*\})*\})*\}"       # 花括号一组，最多套三层，里面可以有空格和汉字
+_RUN = re.compile(r"(?:[^\s\u2e80-\uffff{}]|" + _BRACES + ")+")   # 一段：花括号外不带空白、汉字和全角标点
+_BARE_TEX = re.compile(r"\\[A-Za-z]|[\^_]\{")  # 像 TeX：反斜杠命令、^{、_{
+
+
+def fix_bare(text: str) -> tuple[str, list[str], list[str]]:
+    """卡片步骤里公式定界符外面的文字：切成一段段（花括号外按空白、汉字和全角标点切，花括号里的整组算在段里），
+    像 TeX 的那段照 \\( \\) 里的办法整段换成 Unicode（e^{jπ/4} → e^(jπ/4)、e^{j \\omega n} → e^(j ω n)、\\omega_0 → ω₀）；
+    认不全的那段整段原样留着，不出半换半不换。不像 TeX 的段一个字不动。
+    返回 (换完的文字, 换了的原段, 认不全、没换的原段)。只出字，由调用方照旧转义、删网址。"""
+    done: list[str] = []
+    skipped: list[str] = []
+
+    def rep(m: re.Match) -> str:
+        s = m.group(0)
+        if not _BARE_TEX.search(s):
+            return s
+        got = _tex_to_text(s)
+        (skipped if got is None else done).append(s)
+        return s if got is None else got
+    return _RUN.sub(rep, text), done, skipped
 
 
 def fix_line(line: str, skipped: list[str] | None = None) -> str:

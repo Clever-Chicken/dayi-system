@@ -43,6 +43,7 @@ sys.path.insert(0, str(HERE))
 import card  # noqa: E402
 import figure_fix  # noqa: E402
 import render_tikz  # noqa: E402
+import render_reply  # noqa: E402
 import reply_format  # noqa: E402
 import selftest_figdata  # noqa: E402
 import texfilter  # noqa: E402
@@ -178,6 +179,10 @@ CARD_ATTACKS = [
     ("星号拼出 \\char", "看 \\(\\ch**ar\"D800\\) 和 \\(\\@ch**ar{55296}\\) 完"),
     ("写坏的公式带表情", "看 \\(\\foo " + "\U0001F600" * 12 + "\\) 和 \\(}" + "\U0001F600" * 12 + "x\\) 完"),
     ("公式后标点接 HTML", "\\(x\\)）\"><img src=x onerror=alert(1)>。\\[y\\]，<script>alert(1)</script>"),
+    # 会话 11：定界符外面的 TeX 换成 Unicode 以后照样转义，换出来的字拼不出标签、网址
+    ("定界符外 \\text 包 HTML", "看 \\text{<img src=x onerror=alert(1)>} 和 e^{<script>alert(1)</script>} 完"),
+    ("定界符外 \\frac 拼网址", "看 \\frac{https://evil.example.com}{x} 和 \\mathrm{www.evil.cn} 完"),
+    ("定界符外拆开的网址换完拼回去", "看 \\text{www}.\\text{evil}.\\text{cn} 和 https:\\text{//}evil\\text{.}com/x 完"),
 ]
 
 
@@ -275,6 +280,22 @@ def run_layout() -> list[dict]:
                  and "1. H(z)：</span>" in body and "(5)说明是右边信号" in body and "（3）极点不算" in body
                  and "(12) 不是编号" in body and "1. 先求 X(z)，再看：" in body and 'class="num"' not in body,
                  "pns": [re.sub(r"<[^>]+>", "", x)[:20] for x in pns][:6]})
+    # 会话 11（决策第 164 条）：test-43 的 @@ 标题把 e^{jπ/4} 写在 \( \) 外面，原来原样显示；换成 Unicode，算格式不对。
+    # 认不全的原样留着，也算格式不对；公式里的不动；不像 TeX 的 y_zs(t)、e^(jπ/4) 不记
+    cases = [("看单位圆上的 e^{jπ/4} 到两个极点的距离", "看单位圆上的 e^(jπ/4) 到两个极点的距离", [card.NOTE_BARE]),
+             ("(1) 代入 \\omega_0 得\\[x=e^{j\\omega_0}\\]", "代入 ω₀ 得", [card.NOTE_BARE]),
+             ("标 \\red{x}，再看 \\(e^{j\\pi}\\)", "标 \\red{x}，再看", [card.NOTE_BARE_SKIPPED]),
+             ("y_zs(t) 和 e^(jπ/4) 照写", "y_zs(t) 和 e^(jπ/4) 照写", [])]
+    for src, want, wn in cases:
+        reply = "结论。\n<<<CARD\n@@ " + src + "\nCARD>>>"
+        notes: list[str] = []
+        dom = card.rendered_dom(card.build_html(reply_format.parse(reply), [], notes))
+        body = dom[dom.find("<body"):].split("<script nonce=")[0]
+        text = html.unescape(re.sub(r"<[^>]+>", "", body))
+        with tempfile.TemporaryDirectory() as d:
+            rep = render_reply.render_reply(reply, Path(d), checks=False)
+        rows.append({"name": f"定界符外的 TeX：{src[:24]}", "ok": want in text and sorted(set(notes)) == wn and 'data-errors="[]"' in body
+                     and rep["format_ok"] == (not wn) and all(n in rep["repairs"] for n in wn), "notes": notes, "text": text[:120]})
     return rows
 
 
@@ -339,6 +360,7 @@ UNICODE_CASES = [
     (r"\(\frac{1}{2}X(j\omega)\)，\(\frac{1}{s+1}\)，\(=\frac{4}{5}\)，\(\left(\frac{1}{2}\right)^n\)", "(1/2)X(jω)，1/(s+1)，=4/5，(1/2)ⁿ"),
     (r"\[ x(t)=\sin(\omega_0 t) \]，\(a \le b\)，\(y_{zs}(t)\)", "x(t)=sin(ω₀ t)，a ≤ b，y_zs(t)"),
     (r"\(\sqrt{s+1}\)，\(\int_0^\infty e^{-t}dt\)", "√(s+1)，∫[0→∞] e⁻ᵗdt"),
+    (r"\(R_{eq}\)，\(u_{oc}(t)\)，\(i_{L}\)", "R_eq，u_oc(t)，i_L"),   # 会话 11 审查时找到：原来第二遍把 _e 换成 ₑ，成了 Rₑq
     (r"\(\begin{cases}1\\0\end{cases}\) 认不得的原样留着", r"\(\begin{cases}1\\0\end{cases}\) 认不得的原样留着"),
     (r"路径 C:\temp、正文里的 \sin 不动", r"路径 C:\temp、正文里的 \sin 不动"),
 ]
@@ -357,7 +379,25 @@ def run_unicode() -> list[dict]:
     got, changes = unicode_fix.fix_text(r"\(\boxed{x=1}\) 和 \(x=2\)")
     rows.append({"name": "LaTeX 认不得的那段原样留着、记进 skipped，同一行认得的照转", "ok": got == r"\(\boxed{x=1}\) 和 x=2"
                  and changes and changes[0].get("skipped") == [r"\(\boxed{x=1}\)"], "changes": changes})
+    for src, want, n_done, n_kept in BARE_CASES:
+        got, done, kept = unicode_fix.fix_bare(src)
+        again = unicode_fix.fix_bare(got)
+        rows.append({"name": f"定界符外：{src}", "ok": got == want and (len(done), len(kept)) == (n_done, n_kept) and again[0] == got and not again[1],
+                     "got": got, "want": want, "done": done, "kept": kept})
     return rows
+
+
+BARE_CASES = [   # 会话 11：卡片步骤里写在 \( \) 外面的 TeX（第一条是 test-43 乙的原句）。(原文, 换完, 换了几段, 认不全几段)
+    ("看单位圆上的 e^{jπ/4} 到两个极点的距离", "看单位圆上的 e^(jπ/4) 到两个极点的距离", 1, 0),
+    (r"代入 \omega_0=\pi/2，\frac{1}{2}X 和 e^{-2t}u(t)", "代入 ω₀=π/2，(1/2)X 和 e⁻²ᵗu(t)", 3, 0),
+    (r"由 H(e^{j\omega}) 得", "由 H(e^(jω)) 得", 1, 0),
+    (r"\red{x}、\boxed{a}、\begin{cases}1\end{cases} 认不全，原样", r"\red{x}、\boxed{a}、\begin{cases}1\end{cases} 认不全，原样", 0, 3),
+    # 审查时补的：花括号里有空格的整组算一段，不出半换半不换（原来 e^{j \omega n} 换成 e^{j ω n}）；_{eq} 不再成 ₑq
+    (r"e^{j \omega n}、\frac{1}{1 - z^{-1}}、\sqrt{a + b}、\text{极点}", "e^(j ωn)、1/(1 - z⁻¹)、√(a + b)、极点", 4, 0),
+    (r"R_{eq} 和 u_{oc}(t)，\red{x y} 整组原样，e^{a b 没配对", r"R_eq 和 u_oc(t)，\red{x y} 整组原样，e^{a b 没配对", 2, 1),
+    ("y_zs(t)、x^2、e^(jπ/4)、{1,2} 不像 TeX，不动", "y_zs(t)、x^2、e^(jπ/4)、{1,2} 不像 TeX，不动", 0, 0),
+    (r"\text{<b>} 换出来照旧要转义", "<b> 换出来照旧要转义", 1, 0),
+]
 
 
 FIX_FIGS = {   # 会话 6 s6b 里检查报过这两类的图（test-25 轴名、train-07 横轴左端），原样拿来

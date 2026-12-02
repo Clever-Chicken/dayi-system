@@ -299,6 +299,21 @@ def run_figdata() -> list[dict]:
             if "data-h=" not in b:
                 probs.append("页面没渲染完")
         rows.append({"name": f"恶意文字 {s[:30]}", "ok": not probs and bool(res[0].get("ok")), "problems": probs, "reason": res[0].get("reason")})
+    # 会话 11（决策第 164 条）：横轴上的点（零点）的值只往横轴上方放。第一张是 test-48 乙的原图数据：对称图负半轴不标刻度，
+    # ω=−π/2 处零点的「0」原来落进下面刻度那一行，像刻度；第二张那一处横轴本来就没标值
+    on_axis = [("spectrum", r'''{"y":"|H(e^{j\\omega})|","xlim":[-3.14159265,3.14159265],"xticks":[[-3.14159265,"-\\pi"],[-1.57079633,"-\\pi/2"],[0,"0"],
+[1.57079633,"\\pi/2"],[3.14159265,"\\pi"]],"points":[[-3.14159265,0.8,"4/5"],[-1.57079633,0,"0"],[-0.58568554,4.47213595,"2\\sqrt5"],[0,4,"4"],
+[0.58568554,4.47213595,"2\\sqrt5"],[1.57079633,0,"0"],[3.14159265,0.8,"4/5"]],"curves":[{"segs":[{"from":-3.14159265,"to":3.14159265,
+"mag":{"zeros":[[0,1],[0,-1]],"poles":[[0.5,0.5],[0.5,-0.5]],"k":1}}]}],"notes":["2π周期，偶对称"]}'''),
+               ("waveform", '{"curves":[{"pts":[[0,1],[2,0],[4,1]]}],"points":[[2,0,"0"]],"xticks":[4]}')]
+    res, _, dom = page(on_axis)
+    bad = box_problems(res, dom) + line_problems(res)
+    for (kind, _), r in zip(on_axis, res):
+        pr = r["preps"][0]
+        row = min(t.label.y for t in pr.xt if t.label and t.label.placed)    # 刻度那一行的上沿
+        zeros = [t.label for t in pr.tips if t.pref == "point" and abs(t.y) < 1e-9]
+        rows.append({"name": f"横轴上的点的值放在横轴上方：{kind}", "ok": bool(zeros) and all(l.placed and l.y + l.h < row for l in zeros)
+                     and not bad and not r["checks"]["problems"], "bad": bad[:4], "zeros": [(round(l.y + l.h, 1), round(row, 1)) for l in zeros]})
     bodies = random_bodies(64)
     res, _, dom = page(bodies)
     bad = box_problems(res, dom) + line_problems(res)
