@@ -1,12 +1,15 @@
 """Offline test of the fallback chains (decision 158), run on the desktop with Hermes' own python:
-  python test_fallback.py <hermes-agent dir> [--calc-only | --notices-only | --refusal-only]
+  python test_fallback.py <hermes-agent dir> [--calc-only | --notices-only | --refusal-only | --forbidden-only]
 
 1. calc: for each bot's planned chain (fallback_plan.py), get_fallback_chain keeps every hop in order and
    should_skip_candidate never skips the next hop. Also the known-bad orders ARE skipped (so the check can fail).
 2. sim: a real AIAgent from a throw-away HERMES_HOME talks to a fake server on 127.0.0.1 with FAKE keys. The server fails
-   chosen keys (500 / 401 / 402 / 429 / dropped stream / hang-up) and records which key and model each request carried, so
+   chosen keys (500 / 401 / 402 / 403 / 429 / dropped stream / hang-up) and records which key and model each request carried, so
    "which hop answered, with which key, after how many tries" is measured, not read from code. Checks images survive
    the switch, and whether the switch notice gets past the gateway's gate into the chat (display.suppress_warning_notifications).
+   403 comes in the three bodies the relay really sent (out of balance twice, account pool used up); it is tried on bot4's chain
+   and on a Gemini primary at effort high (gemini-4-neon-high -> GPT 1: the first two hops the test-group plan proposes; its third,
+   GPT 兜底 right after GPT 1, would be dropped by Hermes, see "calc control"; not in fallback_plan.py until the chain is settled).
 3. refusal: the relay's refusal notice (HTTP 200, finish_reason stop), without and with qq-forward-threads/relay_refusal.py: without it
    Hermes returns the notice as the final answer (control), with it the next hop answers.
 Never reads the real config.yaml or .env; connects only to 127.0.0.1 (socket.connect / connect_ex to another machine raise). Exit 1 if any check fails."""
@@ -14,9 +17,10 @@ import base64, json, os, shutil, socket, struct, sys, tempfile, threading, time,
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 NOTICES_ONLY = "--notices-only" in sys.argv
 REFUSAL_ONLY = "--refusal-only" in sys.argv
+FORBIDDEN_ONLY = "--forbidden-only" in sys.argv
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from fallback_plan import BASE_URL, CHAINS, RETRIES, chain_entries
+from fallback_plan import BASE_URL, CHAINS, RETRIES, chain_entries, entry
 agent_dir = sys.argv[1]
 sys.path.insert(0, agent_dir)
 import hermes_bootstrap  # noqa: F401  (dependency paths of the installed Hermes; before HERMES_HOME is changed)
@@ -39,6 +43,8 @@ def _local_only_ex(self, addr):
 socket.socket.connect_ex = _local_only_ex
 for k in [k for k in os.environ if k.upper().endswith(("_API_KEY", "_TOKEN", "_PROXY", "_SECRET")) or k.upper().endswith("_BASE_URL")]:
     del os.environ[k]
+os.environ["NO_PROXY"] = "*"   # with no *_PROXY variable left, Python (and httpx) read the Windows system proxy from the registry instead;
+                               # a proxy on 127.0.0.1 passes the connect guard and carries requests elsewhere. NO_PROXY=* turns it off.
 bad = []
 def check(name, ok, detail=""):
     print(("OK   " if ok else "FAIL ") + name + (f"  {detail}" if detail else ""))
@@ -79,6 +85,15 @@ REPLIES = {
     "echoed": [(NOTICE, 9, 3, "stop")], "no-usage": [(NOTICE, None, 0, "stop")],   # the next three only the text rule can tell apart
     "quoted": [("学生贴了一句英文：「" + NOTICE + "」意思是模型不肯接着聊。", 0, 0, "stop")],
     "opens-with": [(SHORT + " 这句是中转站的提示，答案是 2π。", 0, 0, "stop")], "long": [(NOTICE + " x" * 800, 0, 0, "stop")]}
+# HTTP 403 bodies the relay really sent (群聊/回放/runs, 2026-12-02/03): out of balance in two shapes, the account pool used up
+FORBIDDEN = {"403-balance": {"error": {"message": "insufficient balance", "type": "billing_error"}},
+             "403-balance-code": {"code": "INSUFFICIENT_BALANCE", "message": "Insufficient account balance"},
+             "403-exhausted": {"error": {"message": "All available accounts exhausted", "type": "server_error"}}}
+# mode -> (HTTP status, body) for the modes that fail before any answer
+ERRORS = {code: (int(code), {"error": {"message": msg, "type": "error"}}) for code, msg in
+          (("500", "upstream error"), ("401", "invalid api key"), ("402", "insufficient credits"), ("429", "rate limited"))} | {k: (403, v) for k, v in FORBIDDEN.items()}
+# Not in fallback_plan.py (the config writer's source) until the user settles the chain (decision 173); move it there then.
+GEMINI = {"provider": "custom", "model": "gemini-4-neon-high", "base_url": BASE_URL, "key_env": "LAOGOU_GEMINI_API_KEY"}
 def png(n):
     raw = b"".join(b"\0" + bytes([n % 256, 60, 120]) * 32 for _ in range(32))
     c = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
@@ -91,7 +106,7 @@ class H(BaseHTTPRequestHandler):
         b = json.dumps(obj).encode()
         self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b)))
         self.end_headers(); self.wfile.write(b)
-    def do_GET(self): self.reply(200, {"object": "list", "data": [{"id": "gpt-6.2-sol"}, {"id": "claude-opus-5-5"}]})
+    def do_GET(self): self.reply(200, {"object": "list", "data": [{"id": "gpt-6.2-sol"}, {"id": "claude-opus-5-5"}, {"id": GEMINI["model"]}]})
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
         key = (self.headers.get("Authorization") or "").replace("Bearer ", "")
@@ -99,9 +114,8 @@ class H(BaseHTTPRequestHandler):
         main = any("PING-MAIN" in json.dumps(m, ensure_ascii=False) for m in body.get("messages", []))
         if main: HITS.append({"key": key, "model": body.get("model"), "images": imgs, "effort": body.get("reasoning_effort"), "t": time.monotonic()})
         mode = MODE.get(key, "ok") if main else "ok"
-        if mode in ("500", "401", "402", "429"):
-            msg = {"500": "upstream error", "401": "invalid api key", "402": "insufficient credits", "429": "rate limited"}[mode]
-            return self.reply(int(mode), {"error": {"message": msg, "type": "error"}})
+        if mode in ERRORS:
+            return self.reply(*ERRORS[mode])
         if mode == "hangup":       # connection closed without any answer
             self.close_connection = True; self.connection.shutdown(socket.SHUT_RDWR); return
         if main: TRIES[key] = TRIES.get(key, 0) + 1
@@ -128,10 +142,11 @@ def sim():
     fake = lambda env: "fake-" + env.lower().replace("_", "-")
     img = os.path.join(TMP, "q.png")
     open(img, "wb").write(png(7))
-    def run(bot, mode, mute=False, images=False, turns=1, retries=RETRIES, cycles=0):
-        hops = [{**e, "base_url": url} for e in chain_entries(bot)]
+    def run(bot, mode, mute=False, images=False, turns=1, retries=RETRIES, cycles=0, chain=None, effort="xhigh"):
+        """bot names the chain in fallback_plan.py; chain= replaces it with hops that are not there yet."""
+        hops = [{**e, "base_url": url} for e in (chain or chain_entries(bot))]
         cfg = {"model": {"default": hops[0]["model"], "provider": "custom", "base_url": url, "key_env": hops[0]["key_env"], "supports_vision": True},
-               "fallback_providers": hops[1:], "agent": {"api_max_retries": retries, "auto_recovery_cycles": cycles, "reasoning_effort": "xhigh"},
+               "fallback_providers": hops[1:], "agent": {"api_max_retries": retries, "auto_recovery_cycles": cycles, "reasoning_effort": effort},
                "display": {"suppress_warning_notifications": mute}, "memory": {"memory_enabled": False, "user_profile_enabled": False}}
         open(os.path.join(TMP, "config.yaml"), "w", encoding="utf-8").write(json.dumps(cfg))   # JSON is YAML
         for e in hops: os.environ[e["key_env"]] = fake(e["key_env"])
@@ -159,6 +174,9 @@ def sim():
             render_notification(lambda: chat.append((kind, str(text))), platform="qqbot", diagnostic=is_warning_status(kind, text), user_config=cfg)
         return out, [(h["key"].replace("fake-laogou-", "").replace("-api-key", ""), h["model"]) for h in HITS], [h["images"] for h in HITS], [h["effort"] for h in HITS], chat
     short = lambda env: fake(env).replace("fake-laogou-", "").replace("-api-key", "")
+    if FORBIDDEN_ONLY:
+        forbidden(run, short)
+        return srv.shutdown()
     if REFUSAL_ONLY:
         refusal(run, short)
         return srv.shutdown()
@@ -174,7 +192,7 @@ def sim():
             check(f"sim {bot}: first {dead} hop(s) answer 500", ok, f"order={order} tries={tries} {out[0][1]}s")
             if bot == "bot4": check(f"sim {bot}: image kept on every hop ({dead} dead)", all(i == 1 for i in imgs), str(imgs))
             check(f"sim {bot}: reasoning_effort xhigh on every hop ({dead} dead)", set(eff) == {"xhigh"}, str(sorted(set(map(str, eff)))))
-    for kind in ("401", "402", "429", "dropped", "hangup") if not NOTICES_ONLY else ():
+    for kind in ("401", "402", "429", "dropped", "hangup") if not NOTICES_ONLY else ():     # 403: forbidden()
         hops = chain_entries("bot4")
         out, seq, *_ = run("bot4", {h["key_env"]: kind for h in hops[:2]})
         want = [(short(h["key_env"]), h["model"]) for h in hops]
@@ -197,8 +215,31 @@ def sim():
         out, seq, _, _, notes = run("bot4", {h["key_env"]: "500" for h in hops}, mute=mute, cycles=1)
         wait = [a for a in notes if "retrying automatically" in str(a)]
         check(f"sim bot4: all hops dead, 'retrying automatically' notice {'hidden' if mute else 'shown'}", bool(wait) != mute, f"{out[0][1]}s {str(out[0][0])[:80]!r}")
-    if not NOTICES_ONLY: refusal(run, short)
+    if not NOTICES_ONLY: forbidden(run, short); refusal(run, short)
     srv.shutdown()
+
+
+def forbidden(run, short):
+    """HTTP 403 (each real body): on bot4's chain the first two hops 403 and the third answers; on a Gemini primary GPT 1 answers,
+    the image and the effort ride along, Gemini is not hammered."""
+    hops = chain_entries("bot4")
+    for kind in FORBIDDEN:
+        out, seq, *_ = run("bot4", {h["key_env"]: kind for h in hops[:2]})
+        want = [(short(h["key_env"]), h["model"]) for h in hops]
+        check(f"sim bot4: first two hops '{kind}', third answers", list(dict.fromkeys(seq)) == want and out[0][0] == f"answered by {hops[2]['model']}",
+              f"tries={[seq.count(w) for w in want]} {out[0][1]}s")
+    chain = [GEMINI, entry("gpt1")]
+    want = [(short(e["key_env"]), e["model"]) for e in chain]
+    for kind in FORBIDDEN:
+        out, seq, imgs, eff, _ = run("bot4", {GEMINI["key_env"]: kind}, images=True, chain=chain, effort="high")
+        tries = [seq.count(w) for w in want]
+        check(f"forbidden: Gemini primary '{kind}', GPT 1 answers", list(dict.fromkeys(seq)) == want and out[0][0] == f"answered by {chain[1]['model']}",
+              f"tries={tries} {out[0][1]}s")
+        check(f"forbidden: Gemini primary '{kind}', image and effort high on both hops", all(i == 1 for i in imgs) and set(eff) == {"high"}, f"{imgs} {sorted(set(map(str, eff)))}")
+        check(f"forbidden: Gemini primary '{kind}', at most {RETRIES + 1} requests on Gemini", 1 <= tries[0] <= RETRIES + 1, f"tries={tries}")
+    out, seq, *_ = run("bot4", {e["key_env"]: "403-balance" for e in chain}, chain=chain, effort="high")
+    check("forbidden: both hops 403, requests stay bounded and the chat gets some text", 2 <= len(seq) <= 2 * (RETRIES + 1) and bool(out[0][0]), f"{len(seq)} requests")
+    print(f"INFO both hops 403: {len(seq)} requests, {out[0][1]}s, the chat gets {str(out[0][0])[:160]!r}")
 
 
 def refusal(run, short):
