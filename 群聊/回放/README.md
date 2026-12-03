@@ -66,6 +66,14 @@
     - **答错的口径（决策第 170 条）**：用户定「否了学生对的理由、数值都对」不算答错，test-62、test-31 都不算。重算后乙（`accept-b3`）答错 1、过了答错那条线，只差能直接发；甲（`accept-a1`）答错 2（61、88）。`验收/核对.md`、`现版对照/对照.md` 里 test-62 记的答错是第 170 条以前的口径，没改原文。
     - **打分提示词 v2（决策第 171 条）**：`口径校准/打分提示词v2.md`，只改定档（讲解细不细只扣分、「改改能发」收窄成五种情形、拿不准时的判法、先认准第几问），v1 留着。newtest-gpt 能直接发 20（用户 25，v1 12），同档 23/30；accept 重打乙 20、甲 19，都没到 21。结果在 `口径校准/v2对照.md`，原文在 `v2打分.md`。材料照第一轮，accept 两版重新出（甲 test-89 用 `accept-a1-r89`），90 个 Sonnet 子代理，子代理自己把交回内容写进 scratchpad。
     - **代用户定的**：补充那句的 6 道怎么挑（`intent` 加上学生手写了自己式子的 test-60）；第二组 `newtest-s10` 没做，差距已清楚；没出打分页。
+  - **Gemini 跑瘦身版（12-02～03，决策第 172 条）**：同 30 道、同一份 `SOUL-group-lean.md`，模型换成中转站的 `gemini-4-neon-high`（`--effort high`，key `~/.config/laogou/gemini`），打分照 v2。**能直接发 27、改改能发 3、不能发 0，agent 核对答错 0，过线**（同 30 道 GPT 乙 20、7、3）。结果在 `会话11/验收/Gemini/结果.md`，Sonnet 原文在同目录 `打分.md`，这个目录不上 GitHub。
+    - **回放**：`accept-neon-try`（73、84 试跑）、`accept-neon-b3`（其余 28 道，成 9 道后 key 余额不足）、`accept-neon-b3-r2`（充值后补跑 19 道），每道只用成了的那一遍。命令：
+
+      ```bash
+      python3 -I 群聊/回放/replay.py --backend laogou --set accept --label accept-neon-b3-r2 --model gemini-4-neon-high --effort high --key-file ~/.config/laogou/gemini --soul "/Users/shaohongji/Pictures/skill 中心仓库/skills/signal-systems-qa/dist/SOUL-group-lean.md" --only <没成的题> --jobs 3 --price 1.35,0.0675,6.75
+      ```
+
+    - **其他**：严格格式 30/30；图 16 张画成 15 张，test-77 的图数据嵌套 10 层，超过渲染器 8 层的上限被拒收；用时中位 151.7 秒（GPT 乙 113.6）；估的花费 3.85 美元（GPT 乙 2.29）。中转站回的 id 是 Claude 的格式，判断不了背后是不是 Gemini。`accept-opus-b3`（Opus 5.5，成 12/30）是上个会话另跑的，没打分。
 - **会话 10 第二轮（GPT 改画图积极性，停在小图集）**：决策第 136–140 条（4 条候选都照推荐）。改了群聊版提示词（skill `990ae36e`）和渲染器的 Unicode 兜底，在 gpt-6.2-sol 上重跑 34 轮，出小图集，停下等用户看。
   - **改了什么**：
     - 提示词群聊段（`src/qa.md`，私聊两份 md5 不变 `7a6279bb`、`c55a4b1a`；群聊版 `b4587b11` → `7d3ad84f`）：
